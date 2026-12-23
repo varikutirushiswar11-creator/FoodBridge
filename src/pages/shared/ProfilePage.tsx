@@ -1,10 +1,10 @@
 import React, { useState } from 'react';
-import { AlertTriangle, CheckCircle2, User } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, RefreshCw, Shield, User } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { fileComplaint } from '../../services/foodbridgeService';
+import { fileComplaint, resetDemoDatabase } from '../../services/foodbridgeService';
 
 export const ProfilePage: React.FC = () => {
-  const { user, db, refreshDb } = useAuth();
+  const { user, db, refreshDb, isLiveSupabase } = useAuth();
   const [reason, setReason] = useState('');
   const [description, setDescription] = useState('');
   const [donationId, setDonationId] = useState('');
@@ -171,6 +171,27 @@ export const ProfilePage: React.FC = () => {
           </button>
         </form>
       </div>
+
+      {!isLiveSupabase && (
+        <div className="fb-card p-5 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Shield className="w-5 h-5 text-[#168A36]" />
+            <div>
+              <p className="text-sm font-semibold text-[#17231B]">Demo Sandbox Data</p>
+              <p className="text-xs text-[#68746C]">
+                Reset demo data back to initial sample records.
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={() => resetDemoDatabase()}
+            className="fb-btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            Reset Demo Data
+          </button>
+        </div>
+      )}
     </div>
   );
 };

@@ -4,15 +4,30 @@ import { motion } from 'framer-motion';
 import {
   ArrowRight,
   Building2,
+  HeartHandshake,
   ShieldCheck,
   Sparkles,
   Truck,
   Utensils,
 } from 'lucide-react';
 import { FoodBridgeLogo } from '../../components/common/FoodBridgeLogo';
+import { useAuth } from '../../contexts/AuthContext';
+import type { UserRole } from '../../types';
 
 export const WelcomePage: React.FC = () => {
   const navigate = useNavigate();
+  const { quickSwitchDemoRole, isLiveSupabase } = useAuth();
+
+  const handleDemoEnter = (email: string, role: UserRole) => {
+    quickSwitchDemoRole(email);
+    const routeMap: Record<UserRole, string> = {
+      DONOR: '/donor',
+      NGO: '/ngo',
+      VOLUNTEER: '/volunteer',
+      ADMIN: '/admin',
+    };
+    navigate(routeMap[role]);
+  };
 
   return (
     <div className="min-h-screen bg-[#F7FAF8] flex flex-col">
@@ -78,24 +93,32 @@ export const WelcomePage: React.FC = () => {
           <div className="grid sm:grid-cols-2 gap-4">
             {[
               {
+                role: 'DONOR' as UserRole,
                 title: 'Donor Portal',
                 desc: 'Restaurants, hotels & caterers post surplus food with AI image verification.',
                 icon: Utensils,
+                email: 'donor@greenleaf.org',
               },
               {
+                role: 'NGO' as UserRole,
                 title: 'NGO Portal',
                 desc: 'Verified shelters & trusts browse nearby food and accept donations transactionally.',
                 icon: Building2,
+                email: 'ngo@hopehaven.org',
               },
               {
+                role: 'VOLUNTEER' as UserRole,
                 title: 'Volunteer Portal',
                 desc: 'Accept pickup tasks, navigate via OpenStreetMap, and verify delivery OTP.',
                 icon: Truck,
+                email: 'volunteer@foodbridge.org',
               },
               {
+                role: 'ADMIN' as UserRole,
                 title: 'Admin Console',
                 desc: 'Verify NGO documents, monitor live donations, and view database analytics.',
                 icon: ShieldCheck,
+                email: 'admin@foodbridge.org',
               },
             ].map((card) => (
               <div key={card.title} className="fb-card p-5 flex flex-col justify-between gap-3">
@@ -106,6 +129,15 @@ export const WelcomePage: React.FC = () => {
                   <h2 className="font-bold text-[#17231B] text-base">{card.title}</h2>
                   <p className="text-xs text-[#68746C] mt-1 leading-relaxed">{card.desc}</p>
                 </div>
+                {!isLiveSupabase && (
+                  <button
+                    onClick={() => handleDemoEnter(card.email, card.role)}
+                    className="fb-btn-secondary w-full py-2 text-xs flex items-center justify-center gap-1.5"
+                  >
+                    <HeartHandshake className="w-3.5 h-3.5" />
+                    <span>Launch {card.role} Demo</span>
+                  </button>
+                )}
               </div>
             ))}
           </div>

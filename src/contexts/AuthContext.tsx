@@ -33,6 +33,7 @@ interface AuthContextValue {
     vehicleType?: string;
   }) => Promise<Profile>;
   logout: () => Promise<void>;
+  quickSwitchDemoRole: (email: string) => Profile;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
@@ -225,6 +226,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setDb(structuredClone(EMPTY_DATABASE_STATE));
   };
 
+  const quickSwitchDemoRole = (email: string): Profile => {
+    const prof = loginLocalWithEmail(email);
+    setUser(prof);
+    return prof;
+  };
+
   return (
     <AuthContext.Provider
       value={{
@@ -237,6 +244,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         login,
         register,
         logout,
+        quickSwitchDemoRole,
       }}
     >
       {children}

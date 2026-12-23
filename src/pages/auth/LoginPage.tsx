@@ -122,6 +122,34 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
 
+          {!isLiveSupabase && (
+            <div className="mt-5 pt-4 border-t border-[#E4EBE5]">
+              <p className="text-[11px] font-semibold text-[#68746C] uppercase tracking-wider mb-2">
+                Demo Quick Fill
+              </p>
+              <div className="grid grid-cols-2 gap-2">
+                {[
+                  { label: 'Donor', email: 'donor@greenleaf.org' },
+                  { label: 'NGO (Verified)', email: 'ngo@hopehaven.org' },
+                  { label: 'Volunteer', email: 'volunteer@foodbridge.org' },
+                  { label: 'Admin', email: 'admin@foodbridge.org' },
+                ].map((d) => (
+                  <button
+                    key={d.email}
+                    type="button"
+                    onClick={() => {
+                      setEmail(d.email);
+                      setPassword('demo1234');
+                    }}
+                    className="text-xs px-2.5 py-1.5 rounded-lg bg-[#F7FAF8] border border-[#E4EBE5] hover:border-[#168A36] text-[#17231B] text-left truncate"
+                  >
+                    {d.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
           <p className="text-center text-xs text-[#68746C] mt-6">
             New to FoodBridge?{' '}
             <Link to="/register" className="text-[#168A36] font-semibold hover:underline">

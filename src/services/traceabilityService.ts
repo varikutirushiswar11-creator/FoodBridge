@@ -2,7 +2,7 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import type { FoodTraceabilityLog, TraceabilityEventType } from '../types';
 import { getLocalDbSnapshot, subscribeDb } from './foodbridgeService';
 
-const LOCAL_STORAGE_KEY = 'foodbridge_real_state_v2';
+const LOCAL_STORAGE_KEY = 'foodbridge_demo_state_v3';
 
 export interface RecordTraceabilityInput {
   donation_id: string;

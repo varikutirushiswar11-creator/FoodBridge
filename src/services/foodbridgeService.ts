@@ -30,10 +30,9 @@ import {
   verifyDeliveryOtpSupabase,
 } from './supabaseDb';
 import { calculateDistanceKm, estimateTravelMinutes } from '../utils/geo';
+import { DEMO_DATABASE_STATE } from './demoSeed';
 
-// In-memory / dev-only empty state when Supabase is not configured.
-// Never auto-seeds fake donations, orders, or statistics.
-const LOCAL_STORAGE_KEY = 'foodbridge_real_state_v2';
+const LOCAL_STORAGE_KEY = 'foodbridge_demo_state_v3';
 const SESSION_KEY = 'foodbridge_session_user_id';
 
 type Listener = () => void;
@@ -46,7 +45,15 @@ function loadLocalEmptyOrPersisted(): DatabaseState {
   } catch {
     // ignore
   }
-  return structuredClone(EMPTY_DATABASE_STATE);
+  const seeded = structuredClone(DEMO_DATABASE_STATE);
+  localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(seeded));
+  return seeded;
+}
+
+export function resetDemoDatabase(): void {
+  const seeded = structuredClone(DEMO_DATABASE_STATE);
+  localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(seeded));
+  listeners.forEach((fn) => fn());
 }
 
 function saveLocalState(state: DatabaseState): void {
