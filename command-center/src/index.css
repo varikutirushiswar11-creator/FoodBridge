@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+
+@layer base {
+  :root {
+    --cc-primary: #075C27;
+    --cc-accent: #168A36;
+    --cc-soft-green: #E6F5E9;
+    --cc-bg: #F6FAF7;
+    --cc-charcoal: #17231B;
+    --cc-muted: #5E6B62;
+    --cc-border: #E2EAE4;
+  }
+
+  body {
+    background-color: var(--cc-bg);
+    color: var(--cc-charcoal);
+    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    margin: 0;
+  }
+}
+
+.cc-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E2EAE4;
+  border-radius: 0.875rem;
+  box-shadow: 0 1px 6px rgba(23, 35, 27, 0.04);
+}
+
+.cc-btn-primary {
+  background-color: #075C27;
+  color: #FFFFFF;
+  border-radius: 0.625rem;
+  font-weight: 600;
+  transition: background-color 150ms ease;
+}
+
+.cc-btn-primary:hover:not(:disabled) {
+  background-color: #168A36;
+}
+
+.cc-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.cc-btn-secondary {
+  background-color: #E6F5E9;
+  color: #075C27;
+  border: 1px solid #C8E6CF;
+  border-radius: 0.625rem;
+  font-weight: 600;
+  transition: background-color 150ms ease;
+}
+
+.cc-btn-secondary:hover:not(:disabled) {
+  background-color: #D4EEDC;
+}
+
+@media print {
+  aside, header, .no-print {
+    display: none !important;
+  }
+  main {
+    padding: 0 !important;
+  }
+}
