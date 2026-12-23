@@ -93,6 +93,10 @@ export interface NgoProfile {
   verification_status: VerificationStatus;
   rejection_reason?: string;
   verified_at?: string;
+  daily_meal_capacity?: number;
+  current_active_meals?: number;
+  beneficiary_count?: number;
+  supported_storage_types?: StorageCondition[];
   documents?: NgoDocument[];
 }
 
@@ -104,6 +108,8 @@ export interface VolunteerProfile {
   current_latitude?: number;
   current_longitude?: number;
   is_available: boolean;
+  cold_chain_capable?: boolean;
+  max_capacity_kg?: number;
   total_pickups: number;
   total_distance_km: number;
   reward_points: number;
@@ -237,6 +243,42 @@ export interface AiClassificationResult {
   source?: 'python-api' | 'edge-function';
 }
 
+export type TraceabilityEventType =
+  | 'PREPARED'
+  | 'STORAGE_CHECK'
+  | 'HUMAN_INSPECTION'
+  | 'PICKED_UP'
+  | 'IN_TRANSIT'
+  | 'DELIVERED'
+  | 'REJECTED';
+
+export interface FoodTraceabilityLog {
+  id: string;
+  donation_id: string;
+  actor_id?: string;
+  event_type: TraceabilityEventType;
+  temperature_celsius?: number | null;
+  sensor_source: 'MANUAL' | 'IOT_SENSOR';
+  inspection_passed?: boolean | null;
+  rejection_reason?: string | null;
+  notes?: string | null;
+  recorded_at: string;
+}
+
+export interface DistributionMatchScore {
+  totalScore: number;
+  distanceKm: number;
+  matchLabel: 'High Match' | 'Good Match' | 'Low Match';
+  breakdown: {
+    distanceScore: number;
+    urgencyScore: number;
+    storageScore: number;
+    capacityScore: number;
+    volunteerScore: number;
+  };
+  warnings: string[];
+}
+
 export interface DatabaseState {
   profiles: Profile[];
   donorProfiles: DonorProfile[];
@@ -247,6 +289,7 @@ export interface DatabaseState {
   deliveryOtps: DeliveryOtp[];
   notifications: AppNotification[];
   donationHistory: DonationHistoryEntry[];
+  traceabilityLogs: FoodTraceabilityLog[];
   complaints: Complaint[];
   platformSettings: PlatformSettings;
 }

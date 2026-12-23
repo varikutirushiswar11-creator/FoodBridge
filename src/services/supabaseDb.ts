@@ -20,6 +20,7 @@ export const EMPTY_DATABASE_STATE: DatabaseState = {
   deliveryOtps: [],
   notifications: [],
   donationHistory: [],
+  traceabilityLogs: [],
   complaints: [],
   platformSettings: {
     food_categories: [
@@ -68,6 +69,7 @@ export async function fetchSupabaseState(user: Profile): Promise<DatabaseState> 
     complaintsRes,
     docsRes,
     settingsRes,
+    traceRes,
   ] = await Promise.all([
     client.from('profiles').select('*'),
     client.from('donor_profiles').select('*'),
@@ -85,6 +87,7 @@ export async function fetchSupabaseState(user: Profile): Promise<DatabaseState> 
     client.from('complaints').select('*').order('created_at', { ascending: false }),
     client.from('ngo_documents').select('*'),
     client.from('platform_settings').select('*'),
+    client.from('food_traceability_logs').select('*').order('recorded_at', { ascending: false }),
   ]);
 
   if (donationsRes.error) {
@@ -165,6 +168,7 @@ export async function fetchSupabaseState(user: Profile): Promise<DatabaseState> 
     deliveryOtps: [],
     notifications: (notifsRes.data || []) as DatabaseState['notifications'],
     donationHistory: (historyRes.data || []) as DatabaseState['donationHistory'],
+    traceabilityLogs: (traceRes.data || []) as DatabaseState['traceabilityLogs'],
     complaints: (complaintsRes.data || []).map((c: Record<string, unknown>) => ({
       ...(c as unknown as DatabaseState['complaints'][number]),
       reporter_name: profileMap.get(String(c.reporter_id))?.full_name || 'User',

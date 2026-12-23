@@ -2,11 +2,11 @@ import React, { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Search } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { acceptDonationTransactional } from '../../services/foodbridgeService';
+import { scoreDonationForNgo } from '../../services/distributionService';
 import type { Donation, FoodCategory } from '../../types';
 import { DonationCard } from '../../components/donations/DonationCard';
 import { Modal } from '../../components/common/Modal';
 import { EmptyState } from '../../components/common/EmptyState';
-import { calculateDistanceKm } from '../../utils/geo';
 import { formatDateTime, isExpired } from '../../utils/format';
 
 const CATEGORIES: ('ALL' | FoodCategory)[] = [
@@ -27,20 +27,21 @@ export const NgoBrowseDonationsPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [category, setCategory] = useState<'ALL' | FoodCategory>('ALL');
   const [maxDistance, setMaxDistance] = useState<number>(50);
-  const [sortBy, setSortBy] = useState<'nearest' | 'newest'>('nearest');
+  const [sortBy, setSortBy] = useState<'best_match' | 'nearest' | 'newest'>('best_match');
   const [selected, setSelected] = useState<Donation | null>(null);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
   const enriched = useMemo(() => {
-    const baseLat = ngoProfile?.latitude ?? 12.9352;
-    const baseLng = ngoProfile?.longitude ?? 77.6245;
-
     return db.donations
       .filter((d) => d.status === 'AVAILABLE' && !isExpired(d.available_until))
-      .map((d) => ({
-        donation: d,
-        distance: calculateDistanceKm(baseLat, baseLng, d.pickup_latitude, d.pickup_longitude),
-      }))
+      .map((d) => {
+        const match = scoreDonationForNgo(d, ngoProfile, db.volunteerProfiles);
+        return {
+          donation: d,
+          distance: match.distanceKm,
+          match,
+        };
+      })
       .filter(({ donation, distance }) => {
         if (category !== 'ALL' && donation.food_category !== category) return false;
         if (distance > maxDistance) return false;
@@ -54,10 +55,11 @@ export const NgoBrowseDonationsPage: React.FC = () => {
         return true;
       })
       .sort((a, b) => {
+        if (sortBy === 'best_match') return b.match.totalScore - a.match.totalScore;
         if (sortBy === 'nearest') return a.distance - b.distance;
         return new Date(b.donation.created_at).getTime() - new Date(a.donation.created_at).getTime();
       });
-  }, [db.donations, ngoProfile, category, maxDistance, search, sortBy]);
+  }, [db.donations, db.volunteerProfiles, ngoProfile, category, maxDistance, search, sortBy]);
 
   const handleAccept = async (donationId: string) => {
     if (!user) return;
@@ -139,9 +141,10 @@ export const NgoBrowseDonationsPage: React.FC = () => {
           </select>
           <select
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as 'nearest' | 'newest')}
+            onChange={(e) => setSortBy(e.target.value as 'best_match' | 'nearest' | 'newest')}
             className="w-1/2 px-2.5 py-2 text-sm rounded-xl border border-[#E4EBE5] bg-white"
           >
+            <option value="best_match">Best Match</option>
             <option value="nearest">Nearest</option>
             <option value="newest">Newest</option>
           </select>
@@ -156,19 +159,29 @@ export const NgoBrowseDonationsPage: React.FC = () => {
         />
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {enriched.map(({ donation, distance }) => (
+          {enriched.map(({ donation, distance, match }) => (
             <DonationCard
               key={donation.id}
               donation={donation}
               distanceKm={distance}
               onSelect={setSelected}
               actionSlot={
-                <button
-                  onClick={() => setSelected(donation)}
-                  className="fb-btn-primary w-full py-2 text-xs"
-                >
-                  View & Accept
-                </button>
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-bold text-[#075C27] bg-[#E6F5E9] px-2 py-0.5 rounded-full">
+                      {match.matchLabel} ({match.totalScore}/100)
+                    </span>
+                    <span className="text-[#68746C]">
+                      {match.warnings[0] || 'Storage & capacity fit'}
+                    </span>
+                  </div>
+                  <button
+                    onClick={() => setSelected(donation)}
+                    className="fb-btn-primary w-full py-2 text-xs"
+                  >
+                    View & Accept
+                  </button>
+                </div>
               }
             />
           ))}

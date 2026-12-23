@@ -7,6 +7,7 @@ import { DonationCard } from '../../components/donations/DonationCard';
 import { Modal } from '../../components/common/Modal';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState } from '../../components/common/EmptyState';
+import { TraceabilityPanel } from '../../components/donations/TraceabilityPanel';
 import { formatDateTime } from '../../utils/format';
 
 export const DonorDonationsPage: React.FC = () => {
@@ -178,6 +179,7 @@ export const DonorDonationsPage: React.FC = () => {
                 </div>
               </div>
             )}
+            <TraceabilityPanel donation={selected} />
           </div>
         )}
       </Modal>
