@@ -16,6 +16,7 @@ import {
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { DashboardLayout, type NavItem } from './layouts/DashboardLayout';
+import { InstallPwaBanner } from './components/common/InstallPwaBanner';
 
 // Auth & Shared
 import { WelcomePage } from './pages/auth/WelcomePage';
@@ -285,6 +286,7 @@ export function App() {
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        <InstallPwaBanner />
       </BrowserRouter>
     </AuthProvider>
   );
