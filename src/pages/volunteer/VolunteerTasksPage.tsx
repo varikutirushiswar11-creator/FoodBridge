@@ -21,7 +21,7 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { calculateDistanceKm, estimateTravelMinutes, getNavigationUrl } from '../../utils/geo';
 
 export const VolunteerTasksPage: React.FC = () => {
-  const { user, db } = useAuth();
+  const { user, db, refreshDb } = useAuth();
   const [userCoords, setUserCoords] = useState<{ lat: number; lng: number } | null>(null);
   const [geoError, setGeoError] = useState('');
   const [otpInput, setOtpInput] = useState('');
@@ -52,11 +52,14 @@ export const VolunteerTasksPage: React.FC = () => {
     );
   };
 
-  const handleAcceptTask = (donationId: string) => {
+  const handleAcceptTask = async (donationId: string) => {
     if (!user) return;
+    const don = db.donations.find((d) => d.id === donationId);
+    if (!don) return;
     setFeedback(null);
     try {
-      acceptVolunteerTask(donationId, user.id);
+      await acceptVolunteerTask(don, user.id);
+      await refreshDb();
       setFeedback({ type: 'ok', msg: 'Task assigned! Navigate to the donor for pickup.' });
     } catch (err) {
       setFeedback({
@@ -66,11 +69,12 @@ export const VolunteerTasksPage: React.FC = () => {
     }
   };
 
-  const handleAdvance = (nextStatus: 'EN_ROUTE_PICKUP' | 'PICKED_UP' | 'EN_ROUTE_DELIVERY') => {
+  const handleAdvance = async (nextStatus: 'EN_ROUTE_PICKUP' | 'PICKED_UP' | 'EN_ROUTE_DELIVERY') => {
     if (!activeTask || !user) return;
     setFeedback(null);
     try {
-      const res = advanceVolunteerTaskStatus(activeTask.id, user.id, nextStatus);
+      const res = await advanceVolunteerTaskStatus(activeTask.id, activeTask.donation_id, user.id, nextStatus);
+      await refreshDb();
       if (res.generatedOtp) {
         setFeedback({
           type: 'ok',
@@ -85,12 +89,13 @@ export const VolunteerTasksPage: React.FC = () => {
     }
   };
 
-  const handleVerifyOtp = (e: React.FormEvent) => {
+  const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!activeTask || !user) return;
     setFeedback(null);
     try {
-      verifyDeliveryOtp(activeTask.id, user.id, otpInput);
+      await verifyDeliveryOtp(activeTask.id, user.id, otpInput);
+      await refreshDb();
       setOtpInput('');
       setFeedback({
         type: 'ok',
@@ -274,7 +279,7 @@ export const VolunteerTasksPage: React.FC = () => {
         {availableDonations.length === 0 ? (
           <EmptyState
             icon={Truck}
-            title="No available pickup tasks"
+            title="No pickup tasks assigned yet."
             description="When a verified NGO accepts a donation, it will appear here for volunteer pickup."
           />
         ) : (

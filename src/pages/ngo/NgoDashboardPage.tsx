@@ -12,6 +12,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import { StatCard } from '../../components/common/StatCard';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { DonationCard } from '../../components/donations/DonationCard';
+import { EmptyState } from '../../components/common/EmptyState';
 import { calculateDistanceKm } from '../../utils/geo';
 import { isExpired } from '../../utils/format';
 
@@ -101,25 +102,33 @@ export const NgoDashboardPage: React.FC = () => {
             Explore all ({available.length}) →
           </button>
         </div>
-        <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
-          {available.slice(0, 3).map((don) => (
-            <DonationCard
-              key={don.id}
-              donation={don}
-              distanceKm={
-                ngoProfile
-                  ? calculateDistanceKm(
-                      ngoProfile.latitude,
-                      ngoProfile.longitude,
-                      don.pickup_latitude,
-                      don.pickup_longitude
-                    )
-                  : undefined
-              }
-              onSelect={() => navigate('/ngo/browse')}
-            />
-          ))}
-        </div>
+        {available.length === 0 ? (
+          <EmptyState
+            icon={Building2}
+            title="No food donations are currently available nearby."
+            description="Check back soon or refresh to see newly posted surplus food from local donors."
+          />
+        ) : (
+          <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {available.slice(0, 3).map((don) => (
+              <DonationCard
+                key={don.id}
+                donation={don}
+                distanceKm={
+                  ngoProfile
+                    ? calculateDistanceKm(
+                        ngoProfile.latitude,
+                        ngoProfile.longitude,
+                        don.pickup_latitude,
+                        don.pickup_longitude
+                      )
+                    : undefined
+                }
+                onSelect={() => navigate('/ngo/browse')}
+              />
+            ))}
+          </div>
+        )}
       </div>
     </div>
   );

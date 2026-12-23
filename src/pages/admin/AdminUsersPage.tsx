@@ -5,7 +5,7 @@ import { adminToggleUserSuspension } from '../../services/foodbridgeService';
 import type { UserRole } from '../../types';
 
 export const AdminUsersPage: React.FC = () => {
-  const { db } = useAuth();
+  const { db, refreshDb } = useAuth();
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
 
@@ -89,7 +89,10 @@ export const AdminUsersPage: React.FC = () => {
                 <td className="px-4 py-3 text-right">
                   {u.role !== 'ADMIN' && (
                     <button
-                      onClick={() => adminToggleUserSuspension(u.id)}
+                      onClick={async () => {
+                        await adminToggleUserSuspension(u.id, u.is_suspended);
+                        await refreshDb();
+                      }}
                       className={`text-xs font-semibold inline-flex items-center gap-1 ${
                         u.is_suspended ? 'text-[#168A36]' : 'text-[#DC4545]'
                       } hover:underline`}

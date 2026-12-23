@@ -7,19 +7,21 @@ import { Modal } from '../../components/common/Modal';
 import type { NgoProfile } from '../../types';
 
 export const AdminNgoVerificationPage: React.FC = () => {
-  const { user, db } = useAuth();
+  const { user, db, refreshDb } = useAuth();
   const [selectedNgo, setSelectedNgo] = useState<NgoProfile | null>(null);
   const [rejectionReason, setRejectionReason] = useState('');
 
-  const handleApprove = (ngoId: string) => {
+  const handleApprove = async (ngoId: string) => {
     if (!user) return;
-    adminVerifyNgo(ngoId, user.id, 'VERIFIED');
+    await adminVerifyNgo(ngoId, 'VERIFIED');
+    await refreshDb();
     setSelectedNgo(null);
   };
 
-  const handleReject = (ngoId: string) => {
+  const handleReject = async (ngoId: string) => {
     if (!user) return;
-    adminVerifyNgo(ngoId, user.id, 'REJECTED', rejectionReason || 'Incomplete documents.');
+    await adminVerifyNgo(ngoId, 'REJECTED', rejectionReason || 'Incomplete documents.');
+    await refreshDb();
     setRejectionReason('');
     setSelectedNgo(null);
   };

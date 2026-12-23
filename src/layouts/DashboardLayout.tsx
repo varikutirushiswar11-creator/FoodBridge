@@ -28,7 +28,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   roleLabel,
   children,
 }) => {
-  const { user, db, logout, isLiveSupabase } = useAuth();
+  const { user, db, dbError, logout, isLiveSupabase } = useAuth();
   const navigate = useNavigate();
 
   const unreadCount = db.notifications.filter(
@@ -176,7 +176,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           </div>
         </header>
 
-        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">{children}</main>
+        <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+          {dbError && (
+            <div className="mb-4 p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-[#DC4545] text-xs font-medium">
+              Database Error: {dbError}
+            </div>
+          )}
+          {children}
+        </main>
       </div>
 
       {/* Mobile Bottom Navigation */}

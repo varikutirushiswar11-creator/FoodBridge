@@ -57,6 +57,14 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
+          {!isLiveSupabase && (
+            <div className="mb-4 p-3 rounded-xl bg-[#FFF5E5] text-[#B87300] text-xs">
+              Supabase environment variables are not configured. Configure{' '}
+              <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in{' '}
+              <code>.env</code> for live PostgreSQL persistence.
+            </div>
+          )}
+
           {error && (
             <div className="mb-4 p-3 rounded-xl bg-[#FDECEC] text-[#DC4545] text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -113,34 +121,6 @@ export const LoginPage: React.FC = () => {
               {submitting ? 'Signing in...' : 'Sign In'}
             </button>
           </form>
-
-          {!isLiveSupabase && (
-            <div className="mt-5 pt-4 border-t border-[#E4EBE5]">
-              <p className="text-[11px] font-semibold text-[#68746C] uppercase tracking-wider mb-2">
-                Demo Quick Fill
-              </p>
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  { label: 'Donor', email: 'donor@greenleaf.org' },
-                  { label: 'NGO (Verified)', email: 'ngo@hopehaven.org' },
-                  { label: 'Volunteer', email: 'volunteer@foodbridge.org' },
-                  { label: 'Admin', email: 'admin@foodbridge.org' },
-                ].map((d) => (
-                  <button
-                    key={d.email}
-                    type="button"
-                    onClick={() => {
-                      setEmail(d.email);
-                      setPassword('demo1234');
-                    }}
-                    className="text-xs px-2.5 py-1.5 rounded-lg bg-[#F7FAF8] border border-[#E4EBE5] hover:border-[#168A36] text-[#17231B] text-left truncate"
-                  >
-                    {d.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
 
           <p className="text-center text-xs text-[#68746C] mt-6">
             New to FoodBridge?{' '}

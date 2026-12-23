@@ -87,8 +87,8 @@ export const DonorDashboardPage: React.FC = () => {
         {activeDonations.length === 0 ? (
           <EmptyState
             icon={Utensils}
-            title="No active donations"
-            description="Post surplus food with our AI food recognition form to connect with nearby NGOs."
+            title="No donations yet"
+            description="No donations yet. Start sharing surplus food with people who need it."
             action={
               <button
                 onClick={() => navigate('/donor/create')}

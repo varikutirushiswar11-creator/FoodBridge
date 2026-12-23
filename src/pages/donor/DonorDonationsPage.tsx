@@ -10,7 +10,7 @@ import { EmptyState } from '../../components/common/EmptyState';
 import { formatDateTime } from '../../utils/format';
 
 export const DonorDonationsPage: React.FC = () => {
-  const { user, db } = useAuth();
+  const { user, db, refreshDb } = useAuth();
   const [tab, setTab] = useState<'ALL' | 'ACTIVE' | 'COMPLETED'>('ALL');
   const [selected, setSelected] = useState<Donation | null>(null);
   const [editing, setEditing] = useState<Donation | null>(null);
@@ -34,13 +34,14 @@ export const DonorDonationsPage: React.FC = () => {
     setEditServings(String(d.estimated_servings));
   };
 
-  const handleSaveEdit = (e: React.FormEvent) => {
+  const handleSaveEdit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editing || !user) return;
-    updateDonation(editing.id, user.id, {
+    await updateDonation(editing.id, user.id, {
       food_name: editName.trim(),
       estimated_servings: Number(editServings),
     });
+    await refreshDb();
     setEditing(null);
   };
 
@@ -94,7 +95,11 @@ export const DonorDonationsPage: React.FC = () => {
                         <Pencil className="w-3.5 h-3.5" /> Edit
                       </button>
                       <button
-                        onClick={() => user && cancelDonation(don.id, user.id)}
+                        onClick={async () => {
+                          if (!user) return;
+                          await cancelDonation(don.id, user.id);
+                          await refreshDb();
+                        }}
                         className="text-xs font-semibold text-[#DC4545] inline-flex items-center gap-1 hover:underline"
                       >
                         <Trash2 className="w-3.5 h-3.5" /> Cancel

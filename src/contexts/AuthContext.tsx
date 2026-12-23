@@ -1,21 +1,24 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
-import type { Profile, UserRole } from '../types';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import type { DatabaseState, Profile, UserRole } from '../types';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
-  getDbSnapshot,
+  getLocalDbSnapshot,
   getStoredSessionUserId,
-  loginWithEmail,
-  registerAccount,
+  loadDatabaseForUser,
+  loginLocalWithEmail,
+  registerLocalAccount,
   setStoredSessionUserId,
   subscribeDb,
 } from '../services/foodbridgeService';
-import type { LocalDbState } from '../services/seedData';
+import { EMPTY_DATABASE_STATE } from '../services/supabaseDb';
 
 interface AuthContextValue {
   user: Profile | null;
-  db: LocalDbState;
+  db: DatabaseState;
   loading: boolean;
+  dbError: string | null;
   isLiveSupabase: boolean;
+  refreshDb: () => Promise<void>;
   login: (email: string, password?: string) => Promise<Profile>;
   register: (input: {
     email: string;
@@ -30,50 +33,89 @@ interface AuthContextValue {
     vehicleType?: string;
   }) => Promise<Profile>;
   logout: () => Promise<void>;
-  quickSwitchDemoRole: (email: string) => void;
 }
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [db, setDb] = useState<LocalDbState>(() => getDbSnapshot());
+  const [db, setDb] = useState<DatabaseState>(() => structuredClone(EMPTY_DATABASE_STATE));
   const [user, setUser] = useState<Profile | null>(null);
   const [loading, setLoading] = useState(true);
+  const [dbError, setDbError] = useState<string | null>(null);
+
+  const refreshDb = useCallback(async () => {
+    try {
+      setDbError(null);
+      const nextState = await loadDatabaseForUser(user);
+      setDb(nextState);
+    } catch (err) {
+      setDbError(err instanceof Error ? err.message : 'Database connection error.');
+    }
+  }, [user]);
 
   useEffect(() => {
-    const unsub = subscribeDb(() => {
-      const nextDb = getDbSnapshot();
-      setDb(nextDb);
-      const currentId = getStoredSessionUserId();
-      if (currentId) {
-        const updatedUser = nextDb.profiles.find((p) => p.id === currentId) || null;
-        setUser(updatedUser);
-      }
-    });
-    return unsub;
-  }, []);
+    if (!isSupabaseConfigured) {
+      const unsub = subscribeDb(() => {
+        setDb(getLocalDbSnapshot());
+      });
+      return unsub;
+    }
+
+    if (!supabase || !user) return;
+    const channel = supabase
+      .channel('foodbridge-realtime')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'donations' }, () => {
+        void refreshDb();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notifications' }, () => {
+        void refreshDb();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'volunteer_tasks' }, () => {
+        void refreshDb();
+      })
+      .subscribe();
+
+    return () => {
+      void supabase?.removeChannel(channel);
+    };
+  }, [user, refreshDb]);
+
+  useEffect(() => {
+    if (user) {
+      void refreshDb();
+    } else {
+      setDb(structuredClone(EMPTY_DATABASE_STATE));
+    }
+  }, [user, refreshDb]);
 
   useEffect(() => {
     async function initAuth() {
-      if (isSupabaseConfigured && supabase) {
-        const { data } = await supabase.auth.getSession();
-        if (data.session?.user) {
-          const { data: prof } = await supabase
-            .from('profiles')
-            .select('*')
-            .eq('id', data.session.user.id)
-            .single();
-          if (prof) setUser(prof as Profile);
+      try {
+        if (isSupabaseConfigured && supabase) {
+          const { data, error } = await supabase.auth.getSession();
+          if (error) throw error;
+          if (data.session?.user) {
+            const { data: prof, error: profErr } = await supabase
+              .from('profiles')
+              .select('*')
+              .eq('id', data.session.user.id)
+              .single();
+            if (profErr) throw profErr;
+            if (prof) setUser(prof as Profile);
+          }
+        } else {
+          const storedId = getStoredSessionUserId();
+          if (storedId) {
+            const snap = getLocalDbSnapshot();
+            const found = snap.profiles.find((p) => p.id === storedId && !p.is_suspended) || null;
+            setUser(found);
+          }
         }
-      } else {
-        const storedId = getStoredSessionUserId();
-        if (storedId) {
-          const snap = getDbSnapshot();
-          const found = snap.profiles.find((p) => p.id === storedId && !p.is_suspended) || null;
-          setUser(found);
-        }
+      } catch (err) {
+        setDbError(err instanceof Error ? err.message : 'Authentication initialization failed.');
+      } finally {
+        setLoading(false);
       }
-      setLoading(false);
     }
     void initAuth();
   }, []);
@@ -90,12 +132,16 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .select('*')
         .eq('id', data.user.id)
         .single();
-      if (profErr || !prof) throw new Error('Profile not found.');
+      if (profErr || !prof) throw new Error('User profile not found in database.');
+      if ((prof as Profile).is_suspended) {
+        await supabase.auth.signOut();
+        throw new Error('This account has been suspended by an administrator.');
+      }
       setUser(prof as Profile);
       return prof as Profile;
     }
 
-    const prof = loginWithEmail(email);
+    const prof = loginLocalWithEmail(email);
     setUser(prof);
     return prof;
   };
@@ -112,13 +158,18 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     organisationType?: string;
     vehicleType?: string;
   }): Promise<Profile> => {
+    if ((input.role as string) === 'ADMIN') {
+      throw new Error('Admin accounts cannot be created via public registration.');
+    }
+
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signUp({
         email: input.email,
-        password: input.password || 'TempPass123!',
+        password: input.password || '',
       });
       if (error) throw error;
       if (!data.user) throw new Error('Registration failed.');
+
       const { data: prof, error: profErr } = await supabase
         .from('profiles')
         .insert({
@@ -131,11 +182,36 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .select()
         .single();
       if (profErr) throw profErr;
+
+      if (input.role === 'DONOR') {
+        await supabase.from('donor_profiles').insert({
+          user_id: data.user.id,
+          business_name: input.organisationOrBusinessName || input.full_name,
+          address: input.address || '',
+        });
+      } else if (input.role === 'NGO') {
+        await supabase.from('ngo_profiles').insert({
+          user_id: data.user.id,
+          organisation_name: input.organisationOrBusinessName || input.full_name,
+          organisation_type: input.organisationType || 'Trust',
+          registration_number: input.registrationNumber || '',
+          contact_person: input.full_name,
+          phone: input.phone,
+          email: input.email,
+          full_address: input.address || '',
+        });
+      } else if (input.role === 'VOLUNTEER') {
+        await supabase.from('volunteer_profiles').insert({
+          user_id: data.user.id,
+          vehicle_type: input.vehicleType || 'Two-Wheeler',
+        });
+      }
+
       setUser(prof as Profile);
       return prof as Profile;
     }
 
-    const prof = registerAccount(input);
+    const prof = registerLocalAccount(input);
     setUser(prof);
     return prof;
   };
@@ -146,11 +222,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
     setStoredSessionUserId(null);
     setUser(null);
-  };
-
-  const quickSwitchDemoRole = (email: string) => {
-    const prof = loginWithEmail(email);
-    setUser(prof);
+    setDb(structuredClone(EMPTY_DATABASE_STATE));
   };
 
   return (
@@ -159,11 +231,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         user,
         db,
         loading,
+        dbError,
         isLiveSupabase: isSupabaseConfigured,
+        refreshDb,
         login,
         register,
         logout,
-        quickSwitchDemoRole,
       }}
     >
       {children}

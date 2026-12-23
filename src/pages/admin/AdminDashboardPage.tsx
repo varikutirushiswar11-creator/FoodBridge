@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { StatCard } from '../../components/common/StatCard';
+import { EmptyState } from '../../components/common/EmptyState';
 
 const CHART_COLORS = ['#075C27', '#168A36', '#3CA858', '#74C788', '#A8DEB4', '#F5A623', '#68746C'];
 
@@ -112,51 +113,59 @@ export const AdminDashboardPage: React.FC = () => {
         <StatCard title="Meals Shared" value={totalMeals} icon={Utensils} />
       </div>
 
-      {/* Charts */}
-      <div className="grid lg:grid-cols-2 gap-5">
-        <div className="fb-card p-5">
-          <h2 className="text-base font-bold text-[#17231B] mb-4">
-            Meals Distributed Trend
-          </h2>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={dailyTrendData}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#E4EBE5" />
-                <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#68746C' }} />
-                <YAxis tick={{ fontSize: 11, fill: '#68746C' }} />
-                <Tooltip />
-                <Bar dataKey="meals" fill="#168A36" radius={[6, 6, 0, 0]} name="Meals" />
-              </BarChart>
-            </ResponsiveContainer>
+      {/* Charts or Empty State */}
+      {filteredDonations.length === 0 ? (
+        <EmptyState
+          icon={Package}
+          title="No platform activity available yet."
+          description="Analytics charts will populate automatically once donors create donations and NGOs accept them."
+        />
+      ) : (
+        <div className="grid lg:grid-cols-2 gap-5">
+          <div className="fb-card p-5">
+            <h2 className="text-base font-bold text-[#17231B] mb-4">
+              Meals Distributed Trend
+            </h2>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={dailyTrendData}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="#E4EBE5" />
+                  <XAxis dataKey="date" tick={{ fontSize: 11, fill: '#68746C' }} />
+                  <YAxis tick={{ fontSize: 11, fill: '#68746C' }} />
+                  <Tooltip />
+                  <Bar dataKey="meals" fill="#168A36" radius={[6, 6, 0, 0]} name="Meals" />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
           </div>
-        </div>
 
-        <div className="fb-card p-5">
-          <h2 className="text-base font-bold text-[#17231B] mb-4">
-            Servings by Food Category
-          </h2>
-          <div className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={categoryData}
-                  dataKey="value"
-                  nameKey="name"
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={85}
-                  label={({ name, value }) => `${name} (${value})`}
-                >
-                  {categoryData.map((_, i) => (
-                    <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
+          <div className="fb-card p-5">
+            <h2 className="text-base font-bold text-[#17231B] mb-4">
+              Servings by Food Category
+            </h2>
+            <div className="h-64">
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={categoryData}
+                    dataKey="value"
+                    nameKey="name"
+                    cx="50%"
+                    cy="50%"
+                    outerRadius={85}
+                    label={({ name, value }) => `${name} (${value})`}
+                  >
+                    {categoryData.map((_, i) => (
+                      <Cell key={i} fill={CHART_COLORS[i % CHART_COLORS.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip />
+                </PieChart>
+              </ResponsiveContainer>
+            </div>
           </div>
         </div>
-      </div>
+      )}
     </div>
   );
 };

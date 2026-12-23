@@ -63,7 +63,7 @@ export const VolunteerDashboardPage: React.FC = () => {
         {activeTasks.length === 0 ? (
           <EmptyState
             icon={Truck}
-            title="No active delivery right now"
+            title="No pickup tasks assigned yet."
             description="Check available tasks to pick up surplus food from donors and deliver to verified NGOs."
             action={
               <button

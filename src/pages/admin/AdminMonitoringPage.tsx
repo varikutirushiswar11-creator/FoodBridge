@@ -9,7 +9,7 @@ import { StatusBadge } from '../../components/common/StatusBadge';
 import type { ComplaintStatus } from '../../types';
 
 export const AdminMonitoringPage: React.FC = () => {
-  const { db } = useAuth();
+  const { db, refreshDb } = useAuth();
   const [otpMinutes, setOtpMinutes] = useState(
     String(db.platformSettings.otp_expiry_minutes)
   );
@@ -18,13 +18,14 @@ export const AdminMonitoringPage: React.FC = () => {
   );
   const [savedSettings, setSavedSettings] = useState(false);
 
-  const handleSaveSettings = (e: React.FormEvent) => {
+  const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    adminUpdatePlatformSettings({
+    await adminUpdatePlatformSettings({
       ...db.platformSettings,
       otp_expiry_minutes: Number(otpMinutes),
       volunteer_reward_points_per_delivery: Number(rewardPts),
     });
+    await refreshDb();
     setSavedSettings(true);
     setTimeout(() => setSavedSettings(false), 3000);
   };
@@ -101,7 +102,10 @@ export const AdminMonitoringPage: React.FC = () => {
                 {(['INVESTIGATING', 'RESOLVED', 'DISMISSED'] as ComplaintStatus[]).map((st) => (
                   <button
                     key={st}
-                    onClick={() => adminUpdateComplaint(c.id, st, `Marked ${st} by Admin`)}
+                    onClick={async () => {
+                      await adminUpdateComplaint(c.id, st, `Marked ${st} by Admin`);
+                      await refreshDb();
+                    }}
                     className={`px-2.5 py-1.5 rounded-lg text-[11px] font-semibold border ${
                       c.status === st
                         ? 'bg-[#075C27] text-white border-[#075C27]'

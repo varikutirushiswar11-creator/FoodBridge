@@ -3,105 +3,161 @@ import { isSupabaseConfigured, supabase } from '../lib/supabase';
 
 const AI_SERVICE_URL = import.meta.env.VITE_AI_SERVICE_URL as string | undefined;
 
-const SAFETY_DISCLAIMER =
-  'AI suggestions are assistive only. Donors and NGOs must manually verify food freshness, storage temperature, and safety.';
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_FILE_BYTES = 8 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 15000;
 
-function clientHeuristicClassify(filename: string): AiClassificationResult {
-  const lower = filename.toLowerCase();
-  let suggested_category: FoodCategory = 'Cooked Meals';
-  let suggested_name = 'Prepared Surplus Meal Trays';
-  let estimated_servings = 25;
-  let confidence = 0.84;
+const VALID_CLASSIFICATIONS = new Set([
+  'FOOD_DETECTED',
+  'NON_FOOD_IMAGE',
+  'UNCLEAR_IMAGE',
+  'LOW_QUALITY_IMAGE',
+]);
 
-  if (lower.includes('biryani') || lower.includes('rice') || lower.includes('pulao')) {
-    suggested_category = 'Rice';
-    suggested_name = 'Vegetable Biryani & Steamed Rice';
-    estimated_servings = 30;
-    confidence = 0.91;
-  } else if (lower.includes('bread') || lower.includes('cake') || lower.includes('bakery') || lower.includes('pastry')) {
-    suggested_category = 'Bakery';
-    suggested_name = 'Assorted Fresh Bakery Loaves';
-    estimated_servings = 20;
-    confidence = 0.89;
-  } else if (lower.includes('veg') || lower.includes('salad') || lower.includes('tomato')) {
-    suggested_category = 'Vegetables';
-    suggested_name = 'Fresh Assorted Vegetables';
-    estimated_servings = 35;
-    confidence = 0.87;
-  } else if (lower.includes('fruit') || lower.includes('apple') || lower.includes('banana')) {
-    suggested_category = 'Fruits';
-    suggested_name = 'Fresh Seasonal Fruits';
-    estimated_servings = 28;
-    confidence = 0.88;
-  } else if (lower.includes('pack') || lower.includes('box') || lower.includes('biscuit')) {
-    suggested_category = 'Packaged Food';
-    suggested_name = 'Sealed Packaged Food Boxes';
-    estimated_servings = 40;
-    confidence = 0.86;
+const VALID_CATEGORIES = new Set<FoodCategory>([
+  'Rice',
+  'Biryani',
+  'Curries',
+  'Vegetables',
+  'Fruits',
+  'Bakery',
+  'Snacks',
+  'Packaged Food',
+  'Cooked Meals',
+  'Other',
+]);
+
+export function validateAiResponse(raw: unknown): AiClassificationResult {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('Malformed AI response: expected JSON object.');
+  }
+  const obj = raw as Record<string, unknown>;
+  if (typeof obj.is_food !== 'boolean') {
+    throw new Error('Malformed AI response: missing boolean is_food.');
+  }
+  if (typeof obj.classification !== 'string' || !VALID_CLASSIFICATIONS.has(obj.classification)) {
+    throw new Error('Malformed AI response: invalid classification.');
+  }
+  if (!['GOOD', 'UNCLEAR', 'LOW_QUALITY'].includes(String(obj.image_quality))) {
+    throw new Error('Malformed AI response: invalid image_quality.');
   }
 
+  const classification = obj.classification as AiClassificationResult['classification'];
+
+  if (classification !== 'FOOD_DETECTED' || !obj.is_food) {
+    return {
+      is_food: false,
+      classification: classification === 'FOOD_DETECTED' ? 'NON_FOOD_IMAGE' : classification,
+      food_name: null,
+      food_category: null,
+      recognition_confidence: null,
+      visible_observations: [],
+      image_quality: obj.image_quality as AiClassificationResult['image_quality'],
+      requires_manual_review: true,
+      message:
+        typeof obj.message === 'string' && obj.message.trim()
+          ? obj.message
+          : 'No identifiable food detected. Please upload a food photograph.',
+    };
+  }
+
+  const category =
+    typeof obj.food_category === 'string' && VALID_CATEGORIES.has(obj.food_category as FoodCategory)
+      ? (obj.food_category as FoodCategory)
+      : 'Other';
+
+  const confidence =
+    typeof obj.recognition_confidence === 'number' &&
+    obj.recognition_confidence >= 0 &&
+    obj.recognition_confidence <= 1
+      ? obj.recognition_confidence
+      : null;
+
   return {
-    suggested_category,
-    suggested_name,
-    estimated_servings,
-    confidence,
-    safety_disclaimer: SAFETY_DISCLAIMER,
-    source: 'client-heuristic-fallback',
+    is_food: true,
+    classification: 'FOOD_DETECTED',
+    food_name:
+      typeof obj.food_name === 'string' && obj.food_name.trim() ? obj.food_name : 'Unknown Food',
+    food_category: category,
+    recognition_confidence: confidence,
+    visible_observations: Array.isArray(obj.visible_observations)
+      ? obj.visible_observations.filter((v): v is string => typeof v === 'string')
+      : [],
+    image_quality: obj.image_quality as AiClassificationResult['image_quality'],
+    requires_manual_review: true,
+    message:
+      typeof obj.message === 'string' && obj.message.trim()
+        ? obj.message
+        : 'Food identified. Please verify the details.',
   };
 }
 
-export async function classifyFoodImage(file: File): Promise<AiClassificationResult> {
-  // 1. Try Python FastAPI microservice if configured
-  if (AI_SERVICE_URL) {
-    try {
+function fileToBase64(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const res = String(reader.result || '');
+      const idx = res.indexOf(',');
+      resolve(idx >= 0 ? res.slice(idx + 1) : res);
+    };
+    reader.onerror = () => reject(new Error('Failed to read image file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function classifyFoodImage(
+  file: File,
+  externalSignal?: AbortSignal
+): Promise<AiClassificationResult> {
+  if (!ALLOWED_MIME_TYPES.has(file.type)) {
+    throw new Error('Unsupported image format. Please upload JPEG, PNG, or WebP.');
+  }
+  if (file.size > MAX_FILE_BYTES) {
+    throw new Error('Image exceeds the 8 MB size limit.');
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+  const onExternalAbort = () => controller.abort();
+  externalSignal?.addEventListener('abort', onExternalAbort);
+
+  try {
+    // 1. Try dedicated Python FastAPI AI service if configured
+    if (AI_SERVICE_URL) {
       const formData = new FormData();
       formData.append('file', file);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 3500);
       const response = await fetch(`${AI_SERVICE_URL}/classify`, {
         method: 'POST',
         body: formData,
         signal: controller.signal,
       });
-      clearTimeout(timeoutId);
-      if (response.ok) {
-        const data = await response.json();
-        return {
-          suggested_category: data.suggested_category,
-          suggested_name: data.suggested_name,
-          estimated_servings: data.estimated_servings,
-          confidence: data.confidence,
-          safety_disclaimer: data.safety_disclaimer || SAFETY_DISCLAIMER,
-          source: 'python-api',
-        };
+      if (!response.ok) {
+        const errBody = await response.json().catch(() => ({}));
+        throw new Error(errBody.detail || `AI service returned HTTP ${response.status}`);
       }
-    } catch {
-      // Fall through to Edge Function or local heuristic
+      const raw = await response.json();
+      const validated = validateAiResponse(raw);
+      return { ...validated, source: 'python-api' };
     }
-  }
 
-  // 2. Try Supabase Edge Function if configured
-  if (isSupabaseConfigured && supabase) {
-    try {
+    // 2. Try Supabase Edge Function if configured
+    if (isSupabaseConfigured && supabase) {
+      const image_base64 = await fileToBase64(file);
       const { data, error } = await supabase.functions.invoke('ai-food-classify', {
-        body: { filename: file.name },
+        body: { image_base64, mime_type: file.type },
       });
-      if (!error && data?.suggested_category) {
-        return {
-          suggested_category: data.suggested_category,
-          suggested_name: data.suggested_name,
-          estimated_servings: data.estimated_servings,
-          confidence: data.confidence,
-          safety_disclaimer: data.safety_disclaimer || SAFETY_DISCLAIMER,
-          source: 'edge-function',
-        };
+      if (error) {
+        throw new Error(`AI Edge Function failed: ${error.message}`);
       }
-    } catch {
-      // Fall through to heuristic fallback
+      const validated = validateAiResponse(data);
+      return { ...validated, source: 'edge-function' };
     }
-  }
 
-  // 3. Deterministic client fallback (clearly tagged as fallback)
-  await new Promise((r) => setTimeout(r, 450));
-  return clientHeuristicClassify(file.name);
+    throw new Error(
+      'AI Food Recognition backend is not configured. Set VITE_AI_SERVICE_URL or configure Supabase Edge Function ai-food-classify.'
+    );
+  } finally {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
 }

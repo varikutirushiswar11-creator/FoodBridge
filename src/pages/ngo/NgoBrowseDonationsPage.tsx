@@ -21,7 +21,7 @@ const CATEGORIES: ('ALL' | FoodCategory)[] = [
 ];
 
 export const NgoBrowseDonationsPage: React.FC = () => {
-  const { user, db } = useAuth();
+  const { user, db, refreshDb } = useAuth();
   const ngoProfile = db.ngoProfiles.find((n) => n.user_id === user?.id);
 
   const [search, setSearch] = useState('');
@@ -59,11 +59,12 @@ export const NgoBrowseDonationsPage: React.FC = () => {
       });
   }, [db.donations, ngoProfile, category, maxDistance, search, sortBy]);
 
-  const handleAccept = (donationId: string) => {
+  const handleAccept = async (donationId: string) => {
     if (!user) return;
     setFeedback(null);
     try {
-      acceptDonationTransactional(donationId, user.id);
+      await acceptDonationTransactional(donationId, user.id);
+      await refreshDb();
       setSelected(null);
       setFeedback({
         type: 'ok',
@@ -150,8 +151,8 @@ export const NgoBrowseDonationsPage: React.FC = () => {
       {enriched.length === 0 ? (
         <EmptyState
           icon={Search}
-          title="No matching donations"
-          description="Try expanding your distance filter or clearing the search query."
+          title="No food donations are currently available nearby."
+          description="Try expanding your distance filter or check back when donors post new surplus food."
         />
       ) : (
         <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4">

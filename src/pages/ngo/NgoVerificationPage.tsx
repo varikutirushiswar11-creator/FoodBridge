@@ -5,7 +5,7 @@ import { updateNgoRegistration, uploadNgoDocument } from '../../services/foodbri
 import { StatusBadge } from '../../components/common/StatusBadge';
 
 export const NgoVerificationPage: React.FC = () => {
-  const { user, db } = useAuth();
+  const { user, db, refreshDb } = useAuth();
   const ngo = db.ngoProfiles.find((n) => n.user_id === user?.id);
 
   const [orgName, setOrgName] = useState(ngo?.organisation_name || '');
@@ -16,25 +16,27 @@ export const NgoVerificationPage: React.FC = () => {
 
   if (!user || !ngo) return null;
 
-  const handleSaveDetails = (e: React.FormEvent) => {
+  const handleSaveDetails = async (e: React.FormEvent) => {
     e.preventDefault();
-    updateNgoRegistration(user.id, {
+    await updateNgoRegistration(user.id, {
       organisation_name: orgName,
       organisation_type: orgType,
       registration_number: regNum,
       full_address: address,
     });
+    await refreshDb();
     setSaved(true);
     setTimeout(() => setSaved(false), 3000);
   };
 
-  const handleFileUpload = (
+  const handleFileUpload = async (
     docType: 'REGISTRATION_CERTIFICATE' | 'ID_PROOF' | 'ADDRESS_PROOF',
     e: React.ChangeEvent<HTMLInputElement>
   ) => {
     const file = e.target.files?.[0];
     if (!file) return;
-    uploadNgoDocument(user.id, docType, file);
+    await uploadNgoDocument(user.id, docType, file);
+    await refreshDb();
   };
 
   const docTypes: {

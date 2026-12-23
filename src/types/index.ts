@@ -15,12 +15,15 @@ export type DonationStatus =
   | 'EXPIRED';
 
 export type FoodCategory =
-  | 'Cooked Meals'
   | 'Rice'
+  | 'Biryani'
+  | 'Curries'
   | 'Vegetables'
   | 'Fruits'
   | 'Bakery'
+  | 'Snacks'
   | 'Packaged Food'
+  | 'Cooked Meals'
   | 'Other';
 
 export type StorageCondition =
@@ -129,9 +132,12 @@ export interface Donation {
   contact_phone: string;
   image_url: string;
   status: DonationStatus;
-  ai_suggested_category?: FoodCategory;
-  ai_suggested_name?: string;
-  ai_confidence?: number;
+  ai_classification?: AiClassificationStage;
+  ai_suggested_category?: FoodCategory | null;
+  ai_suggested_name?: string | null;
+  ai_confidence?: number | null;
+  ai_image_quality?: AiImageQuality;
+  ai_visible_observations?: string[];
   safety_acknowledged: boolean;
   created_at: string;
   updated_at: string;
@@ -157,7 +163,7 @@ export interface DeliveryOtp {
   id: string;
   donation_id: string;
   task_id: string;
-  code: string; // In Supabase mode stored hashed on server; in local fallback stored for verification
+  code: string;
   expires_at: string;
   attempts: number;
   max_attempts: number;
@@ -210,11 +216,37 @@ export interface PlatformSettings {
   };
 }
 
+export type AiClassificationStage =
+  | 'FOOD_DETECTED'
+  | 'NON_FOOD_IMAGE'
+  | 'UNCLEAR_IMAGE'
+  | 'LOW_QUALITY_IMAGE';
+
+export type AiImageQuality = 'GOOD' | 'UNCLEAR' | 'LOW_QUALITY';
+
 export interface AiClassificationResult {
-  suggested_category: FoodCategory;
-  suggested_name: string;
-  estimated_servings: number;
-  confidence: number;
-  safety_disclaimer: string;
-  source: 'python-api' | 'edge-function' | 'client-heuristic-fallback';
+  is_food: boolean;
+  classification: AiClassificationStage;
+  food_name: string | null;
+  food_category: FoodCategory | null;
+  recognition_confidence: number | null;
+  visible_observations: string[];
+  image_quality: AiImageQuality;
+  requires_manual_review: boolean;
+  message: string;
+  source?: 'python-api' | 'edge-function';
+}
+
+export interface DatabaseState {
+  profiles: Profile[];
+  donorProfiles: DonorProfile[];
+  ngoProfiles: NgoProfile[];
+  volunteerProfiles: VolunteerProfile[];
+  donations: Donation[];
+  volunteerTasks: VolunteerTask[];
+  deliveryOtps: DeliveryOtp[];
+  notifications: AppNotification[];
+  donationHistory: DonationHistoryEntry[];
+  complaints: Complaint[];
+  platformSettings: PlatformSettings;
 }

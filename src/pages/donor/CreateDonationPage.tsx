@@ -1,12 +1,14 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  Edit3,
   Loader2,
   ShieldAlert,
   Sparkles,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { classifyFoodImage } from '../../services/aiService';
@@ -14,11 +16,13 @@ import { createDonation } from '../../services/foodbridgeService';
 import type { AiClassificationResult, FoodCategory, StorageCondition } from '../../types';
 
 const CATEGORIES: FoodCategory[] = [
-  'Cooked Meals',
   'Rice',
+  'Biryani',
+  'Curries',
   'Vegetables',
   'Fruits',
   'Bakery',
+  'Snacks',
   'Packaged Food',
   'Other',
 ];
@@ -30,23 +34,27 @@ const STORAGE_CONDITIONS: StorageCondition[] = [
   'Frozen (-18°C)',
 ];
 
-const DEFAULT_FOOD_IMAGE =
-  'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?auto=format&fit=crop&w=800&q=80';
-
 export const CreateDonationPage: React.FC = () => {
-  const { user, db } = useAuth();
+  const { user, db, refreshDb } = useAuth();
   const navigate = useNavigate();
   const donorProfile = db.donorProfiles.find((d) => d.user_id === user?.id);
 
   const nowLocal = new Date(Date.now() - 30 * 60000).toISOString().slice(0, 16);
   const untilLocal = new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 16);
 
-  const [imagePreview, setImagePreview] = useState<string>(DEFAULT_FOOD_IMAGE);
+  const [imageFile, setImageFile] = useState<File | null>(null);
+  const [imagePreview, setImagePreview] = useState<string>('');
   const [aiResult, setAiResult] = useState<AiClassificationResult | null>(null);
+  const [aiError, setAiError] = useState<string>('');
+  const [aiConfirmed, setAiConfirmed] = useState<boolean>(false);
   const [analyzing, setAnalyzing] = useState(false);
 
+  const uploadSeqRef = useRef(0);
+  const abortRef = useRef<AbortController | null>(null);
+  const foodNameInputRef = useRef<HTMLInputElement>(null);
+
   const [foodName, setFoodName] = useState('');
-  const [foodCategory, setFoodCategory] = useState<FoodCategory>('Cooked Meals');
+  const [foodCategory, setFoodCategory] = useState<FoodCategory>('Rice');
   const [quantityKg, setQuantityKg] = useState('10');
   const [estimatedServings, setEstimatedServings] = useState('25');
   const [preparedAt, setPreparedAt] = useState(nowLocal);
@@ -58,6 +66,7 @@ export const CreateDonationPage: React.FC = () => {
   const [safetyAck, setSafetyAck] = useState(false);
 
   const [error, setError] = useState('');
+  const [submitting, setSubmitting] = useState(false);
   const [createdId, setCreatedId] = useState<string | null>(null);
 
   const handleImageChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -72,10 +81,22 @@ export const CreateDonationPage: React.FC = () => {
       setError('Image size must be under 8 MB.');
       return;
     }
+
+    // Cancel any in-flight AI request to prevent stale responses
+    abortRef.current?.abort();
+    const controller = new AbortController();
+    abortRef.current = controller;
+    const seq = ++uploadSeqRef.current;
+
     setError('');
+    setAiError('');
+    setAiResult(null);
+    setAiConfirmed(false);
+    setImageFile(file);
+
     const reader = new FileReader();
     reader.onload = () => {
-      if (typeof reader.result === 'string') {
+      if (seq === uploadSeqRef.current && typeof reader.result === 'string') {
         setImagePreview(reader.result);
       }
     };
@@ -83,23 +104,40 @@ export const CreateDonationPage: React.FC = () => {
 
     setAnalyzing(true);
     try {
-      const result = await classifyFoodImage(file);
+      const result = await classifyFoodImage(file, controller.signal);
+      if (seq !== uploadSeqRef.current) return; // Stale upload guard
       setAiResult(result);
-      setFoodCategory(result.suggested_category);
-      if (!foodName.trim()) {
-        setFoodName(result.suggested_name);
+
+      if (result.is_food && result.classification === 'FOOD_DETECTED') {
+        if (result.food_category) setFoodCategory(result.food_category);
+        if (result.food_name) setFoodName(result.food_name);
       }
-      setEstimatedServings(String(result.estimated_servings));
+    } catch (err) {
+      if (seq !== uploadSeqRef.current) return;
+      if (err instanceof DOMException && err.name === 'AbortError') return;
+      setAiError(err instanceof Error ? err.message : 'AI image recognition unavailable.');
     } finally {
-      setAnalyzing(false);
+      if (seq === uploadSeqRef.current) {
+        setAnalyzing(false);
+      }
     }
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
     setError('');
 
+    if (!imageFile || !imagePreview) {
+      setError('Please upload a clear photograph of the actual food donation.');
+      return;
+    }
+    if (aiResult && !aiResult.is_food && aiResult.classification === 'NON_FOOD_IMAGE') {
+      setError(
+        'The uploaded image was flagged as non-food. Please upload a real food photograph.'
+      );
+      return;
+    }
     if (new Date(availableUntil) <= new Date(preparedAt)) {
       setError('"Available until" must be later than food preparation time.');
       return;
@@ -113,27 +151,41 @@ export const CreateDonationPage: React.FC = () => {
       return;
     }
 
-    const created = createDonation(user.id, {
-      food_name: foodName.trim(),
-      food_category: foodCategory,
-      quantity_kg: Number(quantityKg),
-      estimated_servings: Number(estimatedServings),
-      prepared_at: new Date(preparedAt).toISOString(),
-      available_until: new Date(availableUntil).toISOString(),
-      storage_condition: storageCondition,
-      pickup_address: pickupAddress.trim(),
-      pickup_latitude: donorProfile?.latitude || 12.9784,
-      pickup_longitude: donorProfile?.longitude || 77.6408,
-      special_instructions: specialInstructions.trim() || undefined,
-      contact_phone: contactPhone.trim(),
-      image_url: imagePreview,
-      ai_suggested_category: aiResult?.suggested_category,
-      ai_suggested_name: aiResult?.suggested_name,
-      ai_confidence: aiResult?.confidence,
-      safety_acknowledged: safetyAck,
-    });
-
-    setCreatedId(created.id);
+    setSubmitting(true);
+    try {
+      const created = await createDonation(
+        user.id,
+        {
+          food_name: foodName.trim(),
+          food_category: foodCategory,
+          quantity_kg: Number(quantityKg),
+          estimated_servings: Number(estimatedServings),
+          prepared_at: new Date(preparedAt).toISOString(),
+          available_until: new Date(availableUntil).toISOString(),
+          storage_condition: storageCondition,
+          pickup_address: pickupAddress.trim(),
+          pickup_latitude: donorProfile?.latitude || 12.9784,
+          pickup_longitude: donorProfile?.longitude || 77.6408,
+          special_instructions: specialInstructions.trim() || undefined,
+          contact_phone: contactPhone.trim(),
+          image_url: imagePreview,
+          ai_classification: aiResult?.classification,
+          ai_suggested_category: aiResult?.food_category,
+          ai_suggested_name: aiResult?.food_name,
+          ai_confidence: aiResult?.recognition_confidence ?? null,
+          ai_image_quality: aiResult?.image_quality,
+          ai_visible_observations: aiResult?.visible_observations,
+          safety_acknowledged: safetyAck,
+        },
+        imageFile
+      );
+      await refreshDb();
+      setCreatedId(created.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to save donation.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (createdId) {
@@ -144,7 +196,8 @@ export const CreateDonationPage: React.FC = () => {
         </div>
         <h1 className="text-2xl font-bold text-[#17231B]">Donation Published!</h1>
         <p className="text-sm text-[#68746C]">
-          Verified NGOs nearby have been notified about <strong>{foodName}</strong> ({estimatedServings} servings).
+          Verified NGOs nearby can now view and accept <strong>{foodName}</strong> ({estimatedServings}{' '}
+          servings).
         </p>
         <div className="flex flex-wrap justify-center gap-3 pt-2">
           <button
@@ -157,7 +210,10 @@ export const CreateDonationPage: React.FC = () => {
             onClick={() => {
               setCreatedId(null);
               setFoodName('');
+              setImageFile(null);
+              setImagePreview('');
               setAiResult(null);
+              setAiConfirmed(false);
               setSafetyAck(false);
             }}
             className="fb-btn-secondary px-5 py-2.5 text-sm"
@@ -174,7 +230,8 @@ export const CreateDonationPage: React.FC = () => {
       <div>
         <h1 className="text-2xl font-bold text-[#17231B]">Create Food Donation</h1>
         <p className="text-sm text-[#68746C]">
-          Upload a photo for AI category & serving suggestions, then verify all safety details.
+          Upload an actual food photograph for two-stage AI validation, then verify all safety
+          details.
         </p>
       </div>
 
@@ -186,22 +243,32 @@ export const CreateDonationPage: React.FC = () => {
       )}
 
       <form onSubmit={handleSubmit} className="space-y-5">
-        {/* 1. Upload Food Image + AI Recognition */}
+        {/* 1. Upload Food Image + Two-Stage AI Validation */}
         <div className="fb-card p-5 space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-bold text-[#17231B]">1. Food Photo & AI Recognition</h2>
+            <h2 className="text-sm font-bold text-[#17231B]">
+              1. Food Photo & AI Food Recognition
+            </h2>
             <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#168A36] bg-[#E6F5E9] px-2.5 py-1 rounded-full">
-              <Sparkles className="w-3.5 h-3.5" /> AI Assisted
+              <Sparkles className="w-3.5 h-3.5" /> Two-Stage AI Validation
             </span>
           </div>
 
-          <div className="grid sm:grid-cols-2 gap-4 items-center">
-            <div className="relative h-48 rounded-xl overflow-hidden border border-[#E4EBE5] bg-[#F7FAF8]">
-              <img src={imagePreview} alt="Food preview" className="w-full h-full object-cover" />
+          <div className="grid sm:grid-cols-2 gap-4 items-start">
+            <div className="relative h-48 rounded-xl overflow-hidden border border-dashed border-[#CBE7D1] bg-[#F7FAF8] flex items-center justify-center">
+              {imagePreview ? (
+                <img src={imagePreview} alt="Uploaded food" className="w-full h-full object-cover" />
+              ) : (
+                <div className="text-center p-4 text-xs text-[#68746C]">
+                  <Camera className="w-8 h-8 text-[#168A36] mx-auto mb-2" />
+                  <p className="font-medium text-[#17231B]">No photograph uploaded yet</p>
+                  <p className="mt-0.5">Upload a clear photo of the food donation</p>
+                </div>
+              )}
               {analyzing && (
-                <div className="absolute inset-0 bg-black/50 flex flex-col items-center justify-center text-white text-xs gap-2">
+                <div className="absolute inset-0 bg-black/55 flex flex-col items-center justify-center text-white text-xs gap-2">
                   <Loader2 className="w-6 h-6 animate-spin" />
-                  <span>Analyzing food image...</span>
+                  <span>Validating image & identifying food...</span>
                 </div>
               )}
             </div>
@@ -209,7 +276,7 @@ export const CreateDonationPage: React.FC = () => {
             <div className="space-y-3">
               <label className="fb-btn-secondary px-4 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer">
                 <Camera className="w-4 h-4" />
-                <span>Upload Food Photo (JPG/PNG/WebP)</span>
+                <span>{imagePreview ? 'Change Food Photo' : 'Upload Food Photo (JPG/PNG/WebP)'}</span>
                 <input
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
@@ -218,16 +285,88 @@ export const CreateDonationPage: React.FC = () => {
                 />
               </label>
 
-              {aiResult && (
-                <div className="p-3 rounded-xl bg-[#E6F5E9] border border-[#CBE7D1] text-xs space-y-1">
-                  <div className="flex items-center justify-between font-bold text-[#075C27]">
-                    <span>AI Suggestion ({Math.round(aiResult.confidence * 100)}% conf.)</span>
-                    <span className="text-[10px] uppercase">{aiResult.source}</span>
+              {aiError && (
+                <div className="p-3 rounded-xl bg-[#FFF5E5] border border-[#F5D8A0] text-xs text-[#B87300]">
+                  {aiError} You can still enter food details manually below.
+                </div>
+              )}
+
+              {/* Stage 1 Rejection UI */}
+              {aiResult && !aiResult.is_food && (
+                <div className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-xs space-y-1.5">
+                  <div className="flex items-center gap-1.5 font-bold text-[#DC4545]">
+                    <XCircle className="w-4 h-4 shrink-0" />
+                    <span>
+                      {aiResult.classification === 'NON_FOOD_IMAGE'
+                        ? 'Food Not Detected'
+                        : 'Unclear / Low Quality Image'}
+                    </span>
                   </div>
                   <p className="text-[#17231B]">
-                    Category: <strong>{aiResult.suggested_category}</strong> · ~{aiResult.estimated_servings} servings
+                    {aiResult.classification === 'NON_FOOD_IMAGE'
+                      ? 'The uploaded image does not appear to contain identifiable food. Please upload a clear photograph of the actual food donation.'
+                      : aiResult.message}
                   </p>
-                  <p className="text-[11px] text-[#68746C]">{aiResult.safety_disclaimer}</p>
+                  <p className="text-[11px] text-[#68746C]">
+                    Image quality: <strong>{aiResult.image_quality}</strong>
+                  </p>
+                </div>
+              )}
+
+              {/* Stage 2 Identification UI */}
+              {aiResult && aiResult.is_food && (
+                <div className="p-3.5 rounded-xl bg-[#E6F5E9] border border-[#CBE7D1] text-xs space-y-2">
+                  <div className="flex items-center justify-between font-bold text-[#075C27]">
+                    <span>AI Food Recognition</span>
+                    <span>Quality: {aiResult.image_quality}</span>
+                  </div>
+                  <div className="space-y-1 text-[#17231B]">
+                    <p>
+                      Suggested food: <strong>{aiResult.food_name}</strong>
+                    </p>
+                    <p>
+                      Suggested category: <strong>{aiResult.food_category}</strong>
+                    </p>
+                    {aiResult.recognition_confidence !== null && (
+                      <p>
+                        Recognition confidence:{' '}
+                        <strong>{Math.round(aiResult.recognition_confidence * 100)}%</strong>
+                      </p>
+                    )}
+                    {aiResult.visible_observations.length > 0 && (
+                      <p>
+                        Visible observations:{' '}
+                        <span className="text-[#68746C]">
+                          {aiResult.visible_observations.join(', ')}
+                        </span>
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex gap-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => setAiConfirmed(true)}
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold inline-flex items-center gap-1 ${
+                        aiConfirmed
+                          ? 'bg-[#075C27] text-white'
+                          : 'bg-white text-[#075C27] border border-[#CBE7D1]'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                      {aiConfirmed ? 'Details Confirmed' : 'Confirm Details'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAiConfirmed(false);
+                        foodNameInputRef.current?.focus();
+                      }}
+                      className="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-white text-[#17231B] border border-[#E4EBE5] inline-flex items-center gap-1"
+                    >
+                      <Edit3 className="w-3.5 h-3.5" />
+                      Edit Details
+                    </button>
+                  </div>
                 </div>
               )}
             </div>
@@ -242,11 +381,12 @@ export const CreateDonationPage: React.FC = () => {
             <div>
               <label className="block text-xs font-semibold text-[#17231B] mb-1">Food Name *</label>
               <input
+                ref={foodNameInputRef}
                 type="text"
                 required
                 value={foodName}
                 onChange={(e) => setFoodName(e.target.value)}
-                placeholder="e.g. Vegetable Biryani & Raita"
+                placeholder="e.g. Veg Biryani & Raita"
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E4EBE5] focus:outline-none focus:border-[#168A36]"
               />
             </div>
@@ -371,13 +511,13 @@ export const CreateDonationPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-[#17231B] mb-1">
-                Special Instructions
+                Special Instructions / Handling Info
               </label>
               <input
                 type="text"
                 value={specialInstructions}
                 onChange={(e) => setSpecialInstructions(e.target.value)}
-                placeholder="e.g. Service entrance, bring containers"
+                placeholder="e.g. Allergen info, sealed trays, service gate"
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E4EBE5]"
               />
             </div>
@@ -392,10 +532,10 @@ export const CreateDonationPage: React.FC = () => {
             />
             <span className="text-xs text-[#17231B] leading-relaxed">
               <strong className="inline-flex items-center gap-1 text-[#B87300]">
-                <ShieldAlert className="w-3.5 h-3.5" /> Food Safety Declaration:
+                <ShieldAlert className="w-3.5 h-3.5" /> Food Safety Notice:
               </strong>{' '}
-              I confirm this food is hygienically prepared, unspoiled, and safe for human
-              consumption. AI suggestions do not guarantee food safety.
+              AI recognition does not certify food safety. All donated food must be inspected and
+              approved by responsible people before distribution.
             </span>
           </label>
         </div>
@@ -408,8 +548,8 @@ export const CreateDonationPage: React.FC = () => {
           >
             Cancel
           </button>
-          <button type="submit" className="fb-btn-primary px-6 py-2.5 text-sm">
-            Publish Donation
+          <button type="submit" disabled={submitting} className="fb-btn-primary px-6 py-2.5 text-sm">
+            {submitting ? 'Publishing...' : 'Publish Donation'}
           </button>
         </div>
       </form>
