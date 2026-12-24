@@ -105,6 +105,8 @@ export interface VolunteerProfile {
   user_id: string;
   vehicle_type: string;
   vehicle_number?: string;
+  address?: string;
+  service_area?: string;
   current_latitude?: number;
   current_longitude?: number;
   is_available: boolean;

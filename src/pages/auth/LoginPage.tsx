@@ -1,17 +1,20 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Lock, Mail } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Eye, EyeOff, Lock, Mail } from 'lucide-react';
 import { FoodBridgeLogo } from '../../components/common/FoodBridgeLogo';
+import { GoogleSignInButton } from '../../components/common/GoogleSignInButton';
 import { useAuth } from '../../contexts/AuthContext';
 import type { UserRole } from '../../types';
 
 export const LoginPage: React.FC = () => {
-  const { login, isLiveSupabase } = useAuth();
+  const { login, loginWithGoogle, isLiveSupabase } = useAuth();
   const navigate = useNavigate();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
 
   const redirectByRole = (role: UserRole) => {
     const routes: Record<UserRole, string> = {
@@ -37,6 +40,17 @@ export const LoginPage: React.FC = () => {
     }
   };
 
+  const handleGoogle = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      await loginWithGoogle();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      setGoogleLoading(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F7FAF8] flex flex-col justify-center items-center p-4">
       <div className="w-full max-w-md">
@@ -57,14 +71,6 @@ export const LoginPage: React.FC = () => {
             </p>
           </div>
 
-          {!isLiveSupabase && (
-            <div className="mb-4 p-3 rounded-xl bg-[#FFF5E5] text-[#B87300] text-xs">
-              Supabase environment variables are not configured. Configure{' '}
-              <code>VITE_SUPABASE_URL</code> and <code>VITE_SUPABASE_ANON_KEY</code> in{' '}
-              <code>.env</code> for live PostgreSQL persistence.
-            </div>
-          )}
-
           {error && (
             <div className="mb-4 p-3 rounded-xl bg-[#FDECEC] text-[#DC4545] text-xs flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -72,7 +78,19 @@ export const LoginPage: React.FC = () => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="space-y-4">
+            <GoogleSignInButton onClick={handleGoogle} loading={googleLoading} />
+
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-[#E4EBE5]" />
+              <span className="mx-3 text-[11px] font-semibold uppercase tracking-wider text-[#68746C]">
+                or sign in with email
+              </span>
+              <div className="flex-grow border-t border-[#E4EBE5]" />
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-4 mt-3">
             <div>
               <label className="block text-xs font-semibold text-[#17231B] mb-1.5">
                 Email Address
@@ -103,13 +121,21 @@ export const LoginPage: React.FC = () => {
               <div className="relative">
                 <Lock className="w-4 h-4 text-[#68746C] absolute left-3.5 top-3" />
                 <input
-                  type="password"
+                  type={showPassword ? 'text' : 'password'}
                   required={isLiveSupabase}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="••••••••"
-                  className="w-full pl-10 pr-3.5 py-2.5 text-sm rounded-xl border border-[#E4EBE5] focus:outline-none focus:border-[#168A36]"
+                  className="w-full pl-10 pr-10 py-2.5 text-sm rounded-xl border border-[#E4EBE5] focus:outline-none focus:border-[#168A36]"
                 />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-2.5 text-[#68746C] hover:text-[#17231B]"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
               </div>
             </div>
 

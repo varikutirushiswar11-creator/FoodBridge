@@ -24,6 +24,8 @@ import { WelcomePage } from './pages/auth/WelcomePage';
 import { LoginPage } from './pages/auth/LoginPage';
 import { RegisterPage } from './pages/auth/RegisterPage';
 import { ForgotPasswordPage } from './pages/auth/ForgotPasswordPage';
+import { AuthCallbackPage } from './pages/auth/AuthCallbackPage';
+import { CompleteProfilePage } from './pages/auth/CompleteProfilePage';
 import { NotificationsPage } from './pages/shared/NotificationsPage';
 import { ProfilePage } from './pages/shared/ProfilePage';
 
@@ -116,6 +118,8 @@ export function App() {
           <Route path="/login" element={<LoginPage />} />
           <Route path="/register" element={<RegisterPage />} />
           <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+          <Route path="/auth/callback" element={<AuthCallbackPage />} />
+          <Route path="/complete-profile" element={<CompleteProfilePage />} />
 
           {/* Shared Protected Routes */}
           <Route

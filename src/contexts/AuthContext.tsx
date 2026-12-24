@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import type { DatabaseState, Profile, UserRole } from '../types';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getSafeOAuthRedirectUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   getLocalDbSnapshot,
   getStoredSessionUserId,
@@ -12,14 +12,38 @@ import {
 } from '../services/foodbridgeService';
 import { EMPTY_DATABASE_STATE } from '../services/supabaseDb';
 
+export interface PendingOAuthUser {
+  id: string;
+  email: string;
+  fullName: string;
+  emailVerified: boolean;
+}
+
+interface CompleteOAuthProfileInput {
+  role: Exclude<UserRole, 'ADMIN'>;
+  full_name: string;
+  phone: string;
+  organisationOrBusinessName?: string;
+  organisationType?: string;
+  registrationNumber?: string;
+  address: string;
+  serviceArea?: string;
+  isAvailable?: boolean;
+  vehicleType?: string;
+  vehicleNumber?: string;
+}
+
 interface AuthContextValue {
   user: Profile | null;
+  pendingOAuthUser: PendingOAuthUser | null;
   db: DatabaseState;
   loading: boolean;
   dbError: string | null;
   isLiveSupabase: boolean;
   refreshDb: () => Promise<void>;
   login: (email: string, password?: string) => Promise<Profile>;
+  loginWithGoogle: (intendedRole?: Exclude<UserRole, 'ADMIN'>) => Promise<void>;
+  completeOAuthProfile: (input: CompleteOAuthProfileInput) => Promise<Profile>;
   register: (input: {
     email: string;
     password?: string;
@@ -41,6 +65,7 @@ const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [db, setDb] = useState<DatabaseState>(() => structuredClone(EMPTY_DATABASE_STATE));
   const [user, setUser] = useState<Profile | null>(null);
+  const [pendingOAuthUser, setPendingOAuthUser] = useState<PendingOAuthUser | null>(null);
   const [loading, setLoading] = useState(true);
   const [dbError, setDbError] = useState<string | null>(null);
 
@@ -53,6 +78,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setDbError(err instanceof Error ? err.message : 'Database connection error.');
     }
   }, [user]);
+
+  const resolveSupabaseUser = useCallback(
+    async (authUser: {
+      id: string;
+      email?: string;
+      email_confirmed_at?: string | null;
+      user_metadata?: Record<string, unknown>;
+    }) => {
+      if (!supabase) return;
+      const { data: prof, error: profErr } = await supabase
+        .from('profiles')
+        .select('*')
+        .eq('id', authUser.id)
+        .maybeSingle();
+
+      if (profErr) {
+        throw new Error(`Failed to verify user profile: ${profErr.message}`);
+      }
+
+      if (prof) {
+        const typed = prof as Profile;
+        if (typed.is_suspended) {
+          await supabase.auth.signOut();
+          setUser(null);
+          setPendingOAuthUser(null);
+          throw new Error('This account has been suspended by an administrator.');
+        }
+        setUser(typed);
+        setPendingOAuthUser(null);
+      } else {
+        // First-time OAuth user: require verified email before profile creation
+        const emailVerified = Boolean(authUser.email_confirmed_at);
+        if (!emailVerified) {
+          await supabase.auth.signOut();
+          throw new Error('Google email must be verified before creating a FoodBridge profile.');
+        }
+        setUser(null);
+        setPendingOAuthUser({
+          id: authUser.id,
+          email: authUser.email || '',
+          fullName: String(authUser.user_metadata?.full_name || authUser.user_metadata?.name || ''),
+          emailVerified,
+        });
+      }
+    },
+    []
+  );
 
   useEffect(() => {
     if (!isSupabaseConfigured) {
@@ -90,20 +162,35 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, [user, refreshDb]);
 
   useEffect(() => {
+    let subscription: { unsubscribe: () => void } | null = null;
+
     async function initAuth() {
       try {
         if (isSupabaseConfigured && supabase) {
           const { data, error } = await supabase.auth.getSession();
           if (error) throw error;
           if (data.session?.user) {
-            const { data: prof, error: profErr } = await supabase
-              .from('profiles')
-              .select('*')
-              .eq('id', data.session.user.id)
-              .single();
-            if (profErr) throw profErr;
-            if (prof) setUser(prof as Profile);
+            await resolveSupabaseUser(data.session.user);
           }
+
+          const { data: authListener } = supabase.auth.onAuthStateChange(
+            async (event, session) => {
+              if (event === 'SIGNED_OUT' || !session?.user) {
+                setUser(null);
+                setPendingOAuthUser(null);
+                return;
+              }
+              if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+                try {
+                  setDbError(null);
+                  await resolveSupabaseUser(session.user);
+                } catch (err) {
+                  setDbError(err instanceof Error ? err.message : 'Authentication error.');
+                }
+              }
+            }
+          );
+          subscription = authListener.subscription;
         } else {
           const storedId = getStoredSessionUserId();
           if (storedId) {
@@ -119,7 +206,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     }
     void initAuth();
-  }, []);
+
+    return () => {
+      subscription?.unsubscribe();
+    };
+  }, [resolveSupabaseUser]);
 
   const login = async (email: string, password?: string): Promise<Profile> => {
     if (isSupabaseConfigured && supabase) {
@@ -145,6 +236,105 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const prof = loginLocalWithEmail(email);
     setUser(prof);
     return prof;
+  };
+
+  const loginWithGoogle = async (intendedRole?: Exclude<UserRole, 'ADMIN'>): Promise<void> => {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error(
+        'Google Sign-In requires Supabase configuration (VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY).'
+      );
+    }
+    if (intendedRole) {
+      sessionStorage.setItem('foodbridge_oauth_intended_role', intendedRole);
+    }
+    const redirectTo = getSafeOAuthRedirectUrl('/auth/callback');
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo,
+        queryParams: {
+          access_type: 'offline',
+          prompt: 'select_account',
+        },
+      },
+    });
+    if (error) {
+      throw new Error(error.message || 'Failed to initiate Google Sign-In.');
+    }
+  };
+
+  const completeOAuthProfile = async (input: CompleteOAuthProfileInput): Promise<Profile> => {
+    if (!isSupabaseConfigured || !supabase || !pendingOAuthUser) {
+      throw new Error('No pending Google authentication session found.');
+    }
+    if ((input.role as string) === 'ADMIN') {
+      throw new Error('Admin accounts cannot be created via public registration.');
+    }
+
+    // Prevent duplicate profile creation
+    const { data: existing } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', pendingOAuthUser.id)
+      .maybeSingle();
+    if (existing) {
+      const typed = existing as Profile;
+      setUser(typed);
+      setPendingOAuthUser(null);
+      return typed;
+    }
+
+    const { data: prof, error: profErr } = await supabase
+      .from('profiles')
+      .insert({
+        id: pendingOAuthUser.id,
+        email: pendingOAuthUser.email,
+        full_name: input.full_name.trim(),
+        phone: input.phone.trim(),
+        role: input.role,
+      })
+      .select()
+      .single();
+    if (profErr || !prof) {
+      throw new Error(profErr?.message || 'Failed to create user profile.');
+    }
+
+    if (input.role === 'DONOR') {
+      const { error: dErr } = await supabase.from('donor_profiles').insert({
+        user_id: pendingOAuthUser.id,
+        business_name: input.organisationOrBusinessName?.trim() || input.full_name.trim(),
+        address: input.address.trim(),
+      });
+      if (dErr) throw new Error(dErr.message);
+    } else if (input.role === 'NGO') {
+      const { error: nErr } = await supabase.from('ngo_profiles').insert({
+        user_id: pendingOAuthUser.id,
+        organisation_name: input.organisationOrBusinessName?.trim() || input.full_name.trim(),
+        organisation_type: input.organisationType || 'Orphanage',
+        registration_number: input.registrationNumber?.trim() || '',
+        contact_person: input.full_name.trim(),
+        phone: input.phone.trim(),
+        email: pendingOAuthUser.email,
+        full_address: input.address.trim(),
+        verification_status: 'PENDING',
+      });
+      if (nErr) throw new Error(nErr.message);
+    } else if (input.role === 'VOLUNTEER') {
+      const { error: vErr } = await supabase.from('volunteer_profiles').insert({
+        user_id: pendingOAuthUser.id,
+        address: input.address.trim(),
+        service_area: input.serviceArea?.trim() || '',
+        is_available: input.isAvailable ?? true,
+        vehicle_type: input.vehicleType || 'Two-Wheeler',
+        vehicle_number: input.vehicleNumber?.trim() || null,
+      });
+      if (vErr) throw new Error(vErr.message);
+    }
+
+    const typed = prof as Profile;
+    setUser(typed);
+    setPendingOAuthUser(null);
+    return typed;
   };
 
   const register = async (input: {
@@ -221,8 +411,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if (isSupabaseConfigured && supabase) {
       await supabase.auth.signOut();
     }
+    sessionStorage.removeItem('foodbridge_oauth_intended_role');
     setStoredSessionUserId(null);
     setUser(null);
+    setPendingOAuthUser(null);
     setDb(structuredClone(EMPTY_DATABASE_STATE));
   };
 
@@ -236,12 +428,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     <AuthContext.Provider
       value={{
         user,
+        pendingOAuthUser,
         db,
         loading,
         dbError,
         isLiveSupabase: isSupabaseConfigured,
         refreshDb,
         login,
+        loginWithGoogle,
+        completeOAuthProfile,
         register,
         logout,
         quickSwitchDemoRole,

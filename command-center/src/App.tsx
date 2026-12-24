@@ -35,7 +35,7 @@ const RequireAdmin: React.FC<{ children: React.ReactNode }> = ({ children }) => 
 export function App() {
   return (
     <AdminAuthProvider>
-      <BrowserRouter>
+      <BrowserRouter basename={import.meta.env.BASE_URL}>
         <Routes>
           <Route path="/login" element={<AdminLoginPage />} />
           <Route path="/" element={<RequireAdmin><OverviewPage /></RequireAdmin>} />

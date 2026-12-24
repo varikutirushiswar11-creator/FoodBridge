@@ -1,14 +1,15 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, Building2, Truck, Utensils } from 'lucide-react';
+import { AlertCircle, ArrowLeft, Building2, Eye, EyeOff, Truck, Utensils } from 'lucide-react';
 import { FoodBridgeLogo } from '../../components/common/FoodBridgeLogo';
+import { GoogleSignInButton } from '../../components/common/GoogleSignInButton';
 import { useAuth } from '../../contexts/AuthContext';
 import type { UserRole } from '../../types';
 
 type PublicRole = Exclude<UserRole, 'ADMIN'>;
 
 export const RegisterPage: React.FC = () => {
-  const { register } = useAuth();
+  const { register, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
 
   const [role, setRole] = useState<PublicRole>('DONOR');
@@ -16,12 +17,25 @@ export const RegisterPage: React.FC = () => {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [orgName, setOrgName] = useState('');
   const [address, setAddress] = useState('');
   const [regNumber, setRegNumber] = useState('');
   const [vehicleType, setVehicleType] = useState('Two-Wheeler');
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [googleLoading, setGoogleLoading] = useState(false);
+
+  const handleGoogleRegister = async () => {
+    setError('');
+    setGoogleLoading(true);
+    try {
+      await loginWithGoogle(role);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Google Sign-In failed.');
+      setGoogleLoading(false);
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -101,7 +115,22 @@ export const RegisterPage: React.FC = () => {
             </div>
           )}
 
-          <form onSubmit={handleSubmit} className="space-y-3.5 mt-5">
+          <div className="mt-4 space-y-3">
+            <GoogleSignInButton
+              onClick={handleGoogleRegister}
+              loading={googleLoading}
+              label={`Continue with Google as ${role}`}
+            />
+            <div className="relative flex items-center py-1">
+              <div className="flex-grow border-t border-[#E4EBE5]" />
+              <span className="mx-3 text-[11px] font-semibold uppercase tracking-wider text-[#68746C]">
+                or register with email
+              </span>
+              <div className="flex-grow border-t border-[#E4EBE5]" />
+            </div>
+          </div>
+
+          <form onSubmit={handleSubmit} className="space-y-3.5 mt-3">
             <div className="grid sm:grid-cols-2 gap-3.5">
               <div>
                 <label className="block text-xs font-semibold text-[#17231B] mb-1">
@@ -147,15 +176,25 @@ export const RegisterPage: React.FC = () => {
 
             <div>
               <label className="block text-xs font-semibold text-[#17231B] mb-1">Password</label>
-              <input
-                type="password"
-                required
-                minLength={6}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Minimum 6 characters"
-                className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E4EBE5] focus:outline-none focus:border-[#168A36]"
-              />
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Minimum 6 characters"
+                  className="w-full pl-3.5 pr-10 py-2.5 text-sm rounded-xl border border-[#E4EBE5] focus:outline-none focus:border-[#168A36]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((v) => !v)}
+                  className="absolute right-3 top-2.5 text-[#68746C] hover:text-[#17231B]"
+                  aria-label={showPassword ? 'Hide password' : 'Show password'}
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
             </div>
 
             {role !== 'VOLUNTEER' && (

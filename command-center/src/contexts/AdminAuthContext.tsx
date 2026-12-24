@@ -1,5 +1,5 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { getSafeAdminOAuthRedirectUrl, isSupabaseConfigured, supabase } from '../lib/supabase';
 import type {
   AdminPermissions,
   AdminProfile,
@@ -23,6 +23,7 @@ interface AdminAuthContextValue {
   isLiveSupabase: boolean;
   hasPermission: (key: PermissionKey) => boolean;
   loginAdmin: (email: string, password: string) => Promise<void>;
+  loginWithGoogle: () => Promise<void>;
   logout: () => Promise<void>;
   refreshState: () => Promise<void>;
 }
@@ -48,12 +49,17 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       .single();
 
     if (profErr || !prof) {
-      throw new Error('User profile not found.');
+      await supabase.auth.signOut();
+      throw new Error(
+        'Access Denied: Your Google account is not authorized to access the FOODBRIDGE Command Center. Contact your system administrator.'
+      );
     }
     const typedProf = prof as Profile;
     if (typedProf.role !== 'ADMIN' || typedProf.is_suspended || !typedProf.is_active) {
       await supabase.auth.signOut();
-      throw new Error('Access denied: only active authorized administrators can enter Command Center.');
+      throw new Error(
+        'Access Denied: Your Google account is not authorized to access the FOODBRIDGE Command Center. Contact your system administrator.'
+      );
     }
 
     const [{ data: admProf }, { data: admPerm }] = await Promise.all([
@@ -98,6 +104,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
   }, [user]);
 
   useEffect(() => {
+    let sub: { unsubscribe: () => void } | null = null;
     async function init() {
       try {
         if (isSupabaseConfigured && supabase) {
@@ -105,6 +112,26 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
           if (data.session?.user) {
             await loadAdminContext(data.session.user.id);
           }
+
+          const { data: authListener } = supabase.auth.onAuthStateChange(
+            async (event, session) => {
+              if (event === 'SIGNED_OUT' || !session?.user) {
+                setUser(null);
+                setAdminProfile(null);
+                setPermissions(null);
+                return;
+              }
+              if (event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') {
+                try {
+                  setDbError(null);
+                  await loadAdminContext(session.user.id);
+                } catch (err) {
+                  setDbError(err instanceof Error ? err.message : 'Authorization failed.');
+                }
+              }
+            }
+          );
+          sub = authListener.subscription;
         }
       } catch (err) {
         setDbError(err instanceof Error ? err.message : 'Authentication check failed.');
@@ -113,6 +140,9 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
       }
     }
     void init();
+    return () => {
+      sub?.unsubscribe();
+    };
   }, [loadAdminContext]);
 
   useEffect(() => {
@@ -156,6 +186,28 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     await loadAdminContext(data.user.id);
   };
 
+  const loginWithGoogle = async () => {
+    if (!isSupabaseConfigured || !supabase) {
+      throw new Error(
+        'Supabase is not configured. Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to command-center/.env.'
+      );
+    }
+    const redirectTo = getSafeAdminOAuthRedirectUrl();
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo,
+        queryParams: {
+          access_type: 'offline',
+          prompt: 'select_account',
+        },
+      },
+    });
+    if (error) {
+      throw new Error(error.message || 'Failed to initiate Google Sign-In.');
+    }
+  };
+
   const logout = async () => {
     if (supabase) await supabase.auth.signOut();
     setUser(null);
@@ -185,6 +237,7 @@ export const AdminAuthProvider: React.FC<{ children: React.ReactNode }> = ({ chi
         isLiveSupabase: isSupabaseConfigured,
         hasPermission,
         loginAdmin,
+        loginWithGoogle,
         logout,
         refreshState,
       }}
