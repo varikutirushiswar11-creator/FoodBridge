@@ -22,8 +22,8 @@ export function scoreDonationForNgo(
 ): DistributionMatchScore {
   const warnings: string[] = [];
 
-  const ngoLat = ngo?.latitude ?? 12.9352;
-  const ngoLng = ngo?.longitude ?? 77.6245;
+  const ngoLat = ngo?.latitude ?? 16.5193;
+  const ngoLng = ngo?.longitude ?? 80.6305;
   const distanceKm = calculateDistanceKm(
     ngoLat,
     ngoLng,

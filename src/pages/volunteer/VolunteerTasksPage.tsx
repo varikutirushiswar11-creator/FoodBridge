@@ -170,8 +170,8 @@ export const VolunteerTasksPage: React.FC = () => {
               label: activeDonation.donor_name,
             }}
             delivery={{
-              lat: activeDonation.accepted_ngo_lat || 12.9352,
-              lng: activeDonation.accepted_ngo_lng || 77.6245,
+              lat: activeDonation.accepted_ngo_lat || 16.5193,
+              lng: activeDonation.accepted_ngo_lng || 80.6305,
               label: activeDonation.accepted_ngo_name || 'NGO',
             }}
             volunteer={
@@ -203,8 +203,8 @@ export const VolunteerTasksPage: React.FC = () => {
               <p className="text-[#68746C]">{activeDonation.accepted_ngo_address}</p>
               <a
                 href={getNavigationUrl(
-                  activeDonation.accepted_ngo_lat || 12.9352,
-                  activeDonation.accepted_ngo_lng || 77.6245,
+                  activeDonation.accepted_ngo_lat || 16.5193,
+                  activeDonation.accepted_ngo_lng || 80.6305,
                   'openstreetmap'
                 )}
                 target="_blank"
@@ -288,8 +288,8 @@ export const VolunteerTasksPage: React.FC = () => {
               const dist = calculateDistanceKm(
                 don.pickup_latitude,
                 don.pickup_longitude,
-                don.accepted_ngo_lat || 12.9352,
-                don.accepted_ngo_lng || 77.6245
+                don.accepted_ngo_lat || 16.5193,
+                don.accepted_ngo_lng || 80.6305
               );
               const mins = estimateTravelMinutes(dist);
               return (

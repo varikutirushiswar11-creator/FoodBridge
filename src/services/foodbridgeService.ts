@@ -142,9 +142,9 @@ export function registerLocalAccount(input: {
       user_id: userId,
       business_name: input.organisationOrBusinessName?.trim() || input.full_name.trim(),
       business_type: 'Restaurant',
-      address: input.address?.trim() || '',
-      latitude: 12.9716,
-      longitude: 77.5946,
+      address: input.address?.trim() || 'Vijayawada, Andhra Pradesh',
+      latitude: 16.5062,
+      longitude: 80.648,
       total_donations: 0,
       total_meals_shared: 0,
     });
@@ -158,9 +158,9 @@ export function registerLocalAccount(input: {
       contact_person: input.full_name.trim(),
       phone: input.phone.trim(),
       email: input.email.trim(),
-      full_address: input.address?.trim() || '',
-      latitude: 12.9452,
-      longitude: 77.6145,
+      full_address: input.address?.trim() || 'Guntur, Andhra Pradesh',
+      latitude: 16.3067,
+      longitude: 80.4365,
       verification_status: 'PENDING',
       documents: [],
     });
@@ -341,8 +341,8 @@ export async function acceptVolunteerTask(
   const dist = calculateDistanceKm(
     donation.pickup_latitude,
     donation.pickup_longitude,
-    donation.accepted_ngo_lat || 12.9352,
-    donation.accepted_ngo_lng || 77.6245
+    donation.accepted_ngo_lat || 16.5193,
+    donation.accepted_ngo_lng || 80.6305
   );
   const mins = estimateTravelMinutes(dist);
 
