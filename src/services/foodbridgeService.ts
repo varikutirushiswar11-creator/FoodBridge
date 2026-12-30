@@ -620,15 +620,22 @@ export async function adminRemoveInvalidUser(targetUserId: string): Promise<void
     });
     if (!rpcErr) return;
 
-    // Fallback to direct RLS delete if RPC not yet deployed
-    const { error: delErr } = await supabase
+    // Fallback to direct RLS delete only if RPC is missing, and verify rows were actually deleted
+    const { data: deletedRows, error: delErr } = await supabase
       .from('profiles')
       .delete()
       .eq('id', targetUserId)
-      .neq('role', 'ADMIN');
+      .neq('role', 'ADMIN')
+      .select('id');
+
     if (delErr) {
       throw new Error(
         `Unable to delete user (${delErr.message}). Please run 20261230_address_validation_and_cleanup.sql in Supabase SQL Editor.`
+      );
+    }
+    if (!deletedRows || deletedRows.length === 0) {
+      throw new Error(
+        `Delete blocked by Supabase RLS (${rpcErr.message}). Please run 20261230_address_validation_and_cleanup.sql in Supabase SQL Editor.`
       );
     }
     return;
