@@ -168,7 +168,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         if (isSupabaseConfigured && supabase) {
           const { data, error } = await supabase.auth.getSession();
-          if (error) throw error;
+          if (error) {
+        if (/rate limit|over_email_send_rate_limit/i.test(error.message)) {
+          throw new Error(
+            'Supabase free email limit reached (2 confirmation emails/hour). Please tap "Continue with Google" above for instant signup, or disable "Confirm email" / add Custom SMTP in Supabase Auth settings.'
+          );
+        }
+        throw error;
+      }
           if (data.session?.user) {
             await resolveSupabaseUser(data.session.user);
           }
@@ -218,7 +225,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email,
         password: password || '',
       });
-      if (error) throw error;
+      if (error) {
+        if (/rate limit|over_email_send_rate_limit/i.test(error.message)) {
+          throw new Error(
+            'Supabase free email limit reached (2 confirmation emails/hour). Please tap "Continue with Google" above for instant signup, or disable "Confirm email" / add Custom SMTP in Supabase Auth settings.'
+          );
+        }
+        throw error;
+      }
       const { data: prof, error: profErr } = await supabase
         .from('profiles')
         .select('*')
@@ -358,7 +372,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         email: input.email,
         password: input.password || '',
       });
-      if (error) throw error;
+      if (error) {
+        if (/rate limit|over_email_send_rate_limit/i.test(error.message)) {
+          throw new Error(
+            'Supabase free email limit reached (2 confirmation emails/hour). Please tap "Continue with Google" above for instant signup, or disable "Confirm email" / add Custom SMTP in Supabase Auth settings.'
+          );
+        }
+        throw error;
+      }
       if (!data.user) throw new Error('Registration failed.');
 
       const { data: prof, error: profErr } = await supabase
