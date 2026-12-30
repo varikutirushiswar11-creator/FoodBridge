@@ -39,13 +39,19 @@ const STORAGE_CONDITIONS: StorageCondition[] = [
   'Frozen (-18°C)',
 ];
 
+function toLocalDateTimeInput(ms: number): string {
+  const d = new Date(ms);
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export const CreateDonationPage: React.FC = () => {
   const { user, db, refreshDb } = useAuth();
   const navigate = useNavigate();
   const donorProfile = db.donorProfiles.find((d) => d.user_id === user?.id);
 
-  const nowLocal = new Date(Date.now() - 30 * 60000).toISOString().slice(0, 16);
-  const untilLocal = new Date(Date.now() + 4 * 3600000).toISOString().slice(0, 16);
+  const [nowLocal] = useState(() => toLocalDateTimeInput(Date.now() - 30 * 60000));
+  const [untilLocal] = useState(() => toLocalDateTimeInput(Date.now() + 4 * 3600000));
 
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [imagePreview, setImagePreview] = useState<string>('');
