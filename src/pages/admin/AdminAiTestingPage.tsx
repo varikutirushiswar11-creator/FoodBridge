@@ -1,13 +1,20 @@
 import React, { useMemo, useState } from 'react';
 import {
+  Brain,
   CheckCircle2,
   FlaskConical,
   Loader2,
   Play,
+  Trash2,
   Upload,
   XCircle,
 } from 'lucide-react';
 import { classifyFoodImage } from '../../services/aiService';
+import {
+  clearPwaTrainingData,
+  getPwaTrainingStats,
+  trainPwaFoodSample,
+} from '../../services/pwaFoodAi';
 import type { AiClassificationResult, FoodCategory } from '../../types';
 
 interface TestCaseSpec {
@@ -45,6 +52,11 @@ interface CaseRunResult {
 export const AdminAiTestingPage: React.FC = () => {
   const [cases, setCases] = useState<Record<string, CaseRunResult>>({});
   const [runningAll, setRunningAll] = useState(false);
+  const [trainingAll, setTrainingAll] = useState(false);
+  const [trainingNotice, setTrainingNotice] = useState('');
+  const [trainingStats, setTrainingStats] = useState(() => getPwaTrainingStats());
+
+  const refreshTrainingStats = () => setTrainingStats(getPwaTrainingStats());
 
   const evaluateCase = (spec: TestCaseSpec, res: AiClassificationResult): boolean => {
     if (spec.expectedType === 'FOOD') {
@@ -97,6 +109,50 @@ export const AdminAiTestingPage: React.FC = () => {
       }
     }
     setRunningAll(false);
+  };
+
+  const handleTrainSingle = async (spec: TestCaseSpec, file: File) => {
+    try {
+      setTrainingNotice(`Training PWA AI on "${spec.label}"...`);
+      await trainPwaFoodSample(
+        file,
+        spec.label,
+        spec.expectedCategory || null,
+        spec.expectedType === 'FOOD'
+      );
+      refreshTrainingStats();
+      setTrainingNotice(`Trained PWA AI on "${spec.label}". Re-evaluating...`);
+      await runSingle(spec, file);
+    } catch (err) {
+      setTrainingNotice(err instanceof Error ? err.message : 'Training failed.');
+    }
+  };
+
+  const handleTrainAllUploaded = async () => {
+    setTrainingAll(true);
+    let count = 0;
+    for (const spec of TEST_SUITE_SPECS) {
+      const file = cases[spec.id]?.file;
+      if (file && spec.expectedType !== 'UNCLEAR') {
+        await trainPwaFoodSample(
+          file,
+          spec.label,
+          spec.expectedCategory || null,
+          spec.expectedType === 'FOOD'
+        );
+        count++;
+      }
+    }
+    refreshTrainingStats();
+    setTrainingNotice(`Trained PWA AI on ${count} labeled sample(s). Re-running evaluation...`);
+    await handleRunAllUploaded();
+    setTrainingAll(false);
+  };
+
+  const handleClearTraining = () => {
+    clearPwaTrainingData();
+    refreshTrainingStats();
+    setTrainingNotice('Cleared custom PWA AI training prototypes.');
   };
 
   const metrics = useMemo(() => {
@@ -162,14 +218,53 @@ export const AdminAiTestingPage: React.FC = () => {
             and rejection rates.
           </p>
         </div>
-        <button
-          onClick={handleRunAllUploaded}
-          disabled={runningAll || !Object.values(cases).some((c) => c.file)}
-          className="fb-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5 self-start"
-        >
-          <Play className="w-3.5 h-3.5" />
-          <span>{runningAll ? 'Running...' : 'Re-run Uploaded Tests'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          <button
+            onClick={handleTrainAllUploaded}
+            disabled={trainingAll || runningAll || !Object.values(cases).some((c) => c.file)}
+            className="fb-btn-secondary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+          >
+            <Brain className="w-3.5 h-3.5 text-[#168A36]" />
+            <span>{trainingAll ? 'Training...' : 'Train PWA AI on Uploaded'}</span>
+          </button>
+          <button
+            onClick={handleRunAllUploaded}
+            disabled={runningAll || trainingAll || !Object.values(cases).some((c) => c.file)}
+            className="fb-btn-primary px-4 py-2 text-xs inline-flex items-center gap-1.5"
+          >
+            <Play className="w-3.5 h-3.5" />
+            <span>{runningAll ? 'Running...' : 'Re-run Uploaded Tests'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* On-Device PWA AI Status & Training Banner */}
+      <div className="fb-card p-4 bg-[#F7FAF8] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex items-start gap-2.5">
+          <Brain className="w-5 h-5 text-[#168A36] shrink-0 mt-0.5" />
+          <div className="text-xs">
+            <p className="font-semibold text-[#17231B]">
+              On-Device PWA Vision AI Active (MobileNet v2 + Transfer Learning)
+            </p>
+            <p className="text-[#68746C] mt-0.5">
+              Trained samples: <strong>{trainingStats.total}</strong> ({trainingStats.foodCount} food,{' '}
+              {trainingStats.nonFoodCount} non-food). Runs locally in your browser/PWA even when
+              Supabase Edge Functions are offline.
+            </p>
+            {trainingNotice && (
+              <p className="text-[#075C27] font-medium mt-1">{trainingNotice}</p>
+            )}
+          </div>
+        </div>
+        {trainingStats.total > 0 && (
+          <button
+            onClick={handleClearTraining}
+            className="text-xs text-[#DC4545] hover:underline inline-flex items-center gap-1 self-start sm:self-center shrink-0"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>Reset Training</span>
+          </button>
+        )}
       </div>
 
       {/* Measured Metrics */}
@@ -252,30 +347,50 @@ export const AdminAiTestingPage: React.FC = () => {
                     )}
                     {run?.error && <span className="text-[#DC4545]">{run.error}</span>}
                     {run?.result && (
-                      <div>
-                        <span className="font-semibold text-[#17231B]">
-                          {run.result.classification}
-                        </span>
-                        {run.result.food_name && (
-                          <span className="text-[#68746C]">
-                            {' '}
-                            — {run.result.food_name} ({run.result.food_category})
+                      <div className="space-y-0.5">
+                        <div>
+                          <span className="font-semibold text-[#17231B]">
+                            {run.result.classification}
                           </span>
-                        )}
+                          {run.result.food_name && (
+                            <span className="text-[#68746C]">
+                              {' '}
+                              — {run.result.food_name} ({run.result.food_category})
+                            </span>
+                          )}
+                        </div>
+                        <div className="text-[11px] text-[#68746C]">
+                          Engine: {run.result.source || 'pwa-ai'}
+                          {run.result.visible_observations?.length > 0 &&
+                            ` · ${run.result.visible_observations.slice(0, 2).join(', ')}`}
+                        </div>
                       </div>
                     )}
                   </td>
                   <td className="px-4 py-3 text-right">
-                    {run?.result &&
-                      (run.passed ? (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#075C27]">
-                          <CheckCircle2 className="w-4 h-4" /> PASS
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-xs font-bold text-[#DC4545]">
-                          <XCircle className="w-4 h-4" /> FAIL
-                        </span>
-                      ))}
+                    <div className="inline-flex items-center justify-end gap-2">
+                      {run?.file && spec.expectedType !== 'UNCLEAR' && (
+                        <button
+                          type="button"
+                          onClick={() => void handleTrainSingle(spec, run.file!)}
+                          className="fb-btn-secondary px-2.5 py-1 text-[11px] inline-flex items-center gap-1"
+                          title={`Train PWA AI to recognize this image as ${spec.label}`}
+                        >
+                          <Brain className="w-3 h-3 text-[#168A36]" />
+                          <span>Train</span>
+                        </button>
+                      )}
+                      {run?.result &&
+                        (run.passed ? (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#075C27]">
+                            <CheckCircle2 className="w-4 h-4" /> PASS
+                          </span>
+                        ) : (
+                          <span className="inline-flex items-center gap-1 text-xs font-bold text-[#DC4545]">
+                            <XCircle className="w-4 h-4" /> FAIL
+                          </span>
+                        ))}
+                    </div>
                   </td>
                 </tr>
               );

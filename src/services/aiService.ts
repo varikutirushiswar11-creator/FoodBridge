@@ -1,5 +1,6 @@
 import type { AiClassificationResult, FoodCategory } from '../types';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import { classifyWithPwaAi } from './pwaFoodAi';
 
 const AI_SERVICE_URL = import.meta.env.VITE_AI_SERVICE_URL as string | undefined;
 
@@ -140,22 +141,24 @@ export async function classifyFoodImage(
       return { ...validated, source: 'python-api' };
     }
 
-    // 2. Try Supabase Edge Function if configured
+    // 2. Try Supabase Edge Function if configured, with seamless on-device PWA AI fallback
     if (isSupabaseConfigured && supabase) {
-      const image_base64 = await fileToBase64(file);
-      const { data, error } = await supabase.functions.invoke('ai-food-classify', {
-        body: { image_base64, mime_type: file.type },
-      });
-      if (error) {
-        throw new Error(`AI Edge Function failed: ${error.message}`);
+      try {
+        const image_base64 = await fileToBase64(file);
+        const { data, error } = await supabase.functions.invoke('ai-food-classify', {
+          body: { image_base64, mime_type: file.type },
+        });
+        if (!error && data && !String(data.message || '').includes('GEMINI_API_KEY')) {
+          const validated = validateAiResponse(data);
+          return { ...validated, source: 'edge-function' };
+        }
+      } catch {
+        // Fall through to on-device PWA Vision AI
       }
-      const validated = validateAiResponse(data);
-      return { ...validated, source: 'edge-function' };
     }
 
-    throw new Error(
-      'AI Food Recognition backend is not configured. Set VITE_AI_SERVICE_URL or configure Supabase Edge Function ai-food-classify.'
-    );
+    // 3. On-Device PWA Vision AI (TensorFlow.js MobileNet + Admin-Trained Prototypes)
+    return await classifyWithPwaAi(file);
   } finally {
     clearTimeout(timeoutId);
     externalSignal?.removeEventListener('abort', onExternalAbort);

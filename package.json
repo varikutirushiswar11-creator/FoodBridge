@@ -12,6 +12,8 @@
   "dependencies": {
     "@supabase/supabase-js": "^2.121.0",
     "@tailwindcss/vite": "^4.3.5",
+    "@tensorflow-models/mobilenet": "^2.1.1",
+    "@tensorflow/tfjs": "^4.22.0",
     "@types/leaflet": "^1.9.23",
     "framer-motion": "^15.0.3",
     "leaflet": "^1.9.4",

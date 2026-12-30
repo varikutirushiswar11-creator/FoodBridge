@@ -242,7 +242,7 @@ export interface AiClassificationResult {
   image_quality: AiImageQuality;
   requires_manual_review: boolean;
   message: string;
-  source?: 'python-api' | 'edge-function';
+  source?: 'python-api' | 'edge-function' | 'pwa-ai' | 'pwa-ai-trained';
 }
 
 export type TraceabilityEventType =
