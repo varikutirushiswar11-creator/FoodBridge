@@ -10,6 +10,8 @@ export const AdminUsersPage: React.FC = () => {
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
   const [cleaning, setCleaning] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [actionSuccess, setActionSuccess] = useState('');
 
   const getAddressForUser = (userId: string, role: UserRole): string => {
     if (role === 'DONOR') return db.donorProfiles.find((d) => d.user_id === userId)?.address || '';
@@ -27,11 +29,16 @@ export const AdminUsersPage: React.FC = () => {
   const handleRemoveAllInvalid = async () => {
     if (invalidAddressUsers.length === 0) return;
     setCleaning(true);
+    setActionError('');
+    setActionSuccess('');
     try {
       for (const u of invalidAddressUsers) {
         await adminRemoveInvalidUser(u.id);
       }
       await refreshDb();
+      setActionSuccess(`Removed ${invalidAddressUsers.length} invalid-address user(s).`);
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Failed to remove users.');
     } finally {
       setCleaning(false);
     }
@@ -75,6 +82,28 @@ export const AdminUsersPage: React.FC = () => {
         )}
       </div>
 
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-[#DC4545] text-xs font-medium">
+          {actionError}
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="p-3.5 rounded-xl bg-[#E6F5E9] border border-[#CBE7D1] text-[#075C27] text-xs font-medium">
+          {actionSuccess}
+        </div>
+      )}
+
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-[#DC4545] text-xs font-medium">
+          {actionError}
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="p-3.5 rounded-xl bg-[#E6F5E9] border border-[#CBE7D1] text-[#075C27] text-xs font-medium">
+          {actionSuccess}
+        </div>
+      )}
+
       <div className="fb-card p-4 flex flex-col sm:flex-row gap-3">
         <div className="relative flex-1">
           <Search className="w-4 h-4 text-[#68746C] absolute left-3 top-3" />
@@ -86,6 +115,17 @@ export const AdminUsersPage: React.FC = () => {
             className="w-full pl-9 pr-3 py-2 text-sm rounded-xl border border-[#E4EBE5]"
           />
         </div>
+
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-[#DC4545] text-xs font-medium">
+          {actionError}
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="p-3.5 rounded-xl bg-[#E6F5E9] border border-[#CBE7D1] text-[#075C27] text-xs font-medium">
+          {actionSuccess}
+        </div>
+      )}
         <select
           value={roleFilter}
           onChange={(e) => setRoleFilter(e.target.value as 'ALL' | UserRole)}
@@ -98,6 +138,17 @@ export const AdminUsersPage: React.FC = () => {
           <option value="ADMIN">Admins</option>
         </select>
       </div>
+
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-[#DC4545] text-xs font-medium">
+          {actionError}
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="p-3.5 rounded-xl bg-[#E6F5E9] border border-[#CBE7D1] text-[#075C27] text-xs font-medium">
+          {actionSuccess}
+        </div>
+      )}
 
       <div className="fb-card overflow-x-auto">
         <table className="w-full text-left text-sm">
@@ -170,8 +221,17 @@ export const AdminUsersPage: React.FC = () => {
                       </button>
                       <button
                         onClick={async () => {
-                          await adminRemoveInvalidUser(u.id);
-                          await refreshDb();
+                          setActionError('');
+                          setActionSuccess('');
+                          try {
+                            await adminRemoveInvalidUser(u.id);
+                            await refreshDb();
+                            setActionSuccess(`Removed ${u.full_name}.`);
+                          } catch (err) {
+                            setActionError(
+                              err instanceof Error ? err.message : 'Failed to remove user.'
+                            );
+                          }
                         }}
                         className="text-xs font-semibold text-[#DC4545] hover:underline inline-flex items-center gap-1"
                         title="Remove user"
@@ -187,6 +247,17 @@ export const AdminUsersPage: React.FC = () => {
           </tbody>
         </table>
       </div>
+
+      {actionError && (
+        <div className="p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-[#DC4545] text-xs font-medium">
+          {actionError}
+        </div>
+      )}
+      {actionSuccess && (
+        <div className="p-3.5 rounded-xl bg-[#E6F5E9] border border-[#CBE7D1] text-[#075C27] text-xs font-medium">
+          {actionSuccess}
+        </div>
+      )}
     </div>
   );
 };

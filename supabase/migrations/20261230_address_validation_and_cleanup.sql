@@ -1,7 +1,5 @@
 -- ==============================================================================
--- FOODBRIDGE — STRICT ADDRESS VALIDATION & CLEANUP OF JUNK-ADDRESS ACCOUNTS
--- Rejects placeholder/invalid addresses ('hi', 'hello', 'test', < 10 chars)
--- at the database layer and removes existing non-admin fake-address users.
+-- FOODBRIDGE — STRICT ADDRESS VALIDATION, ADMIN DELETE RLS & JUNK USER CLEANUP
 -- ==============================================================================
 
 create or replace function public.is_valid_physical_address(p_addr text)
@@ -26,22 +24,95 @@ begin
 end;
 $$;
 
--- 1. Remove existing non-admin users who registered with fake/invalid addresses
-delete from public.ngo_profiles where not public.is_valid_physical_address(full_address);
-delete from public.donor_profiles where not public.is_valid_physical_address(address);
-delete from public.volunteer_profiles where length(trim(coalesce(address, ''))) > 0 and not public.is_valid_physical_address(address);
+-- 1. Grant Admin DELETE RLS policies so Admin Remove button works in Supabase
+drop policy if exists "Admins can delete non-admin profiles" on public.profiles;
+create policy "Admins can delete non-admin profiles"
+  on public.profiles for delete
+  using (public.is_admin() and role <> 'ADMIN');
 
-delete from public.profiles p
-where p.role <> 'ADMIN'
-  and not exists (select 1 from public.donor_profiles d where d.user_id = p.id)
-  and not exists (select 1 from public.ngo_profiles n where n.user_id = p.id)
-  and not exists (select 1 from public.volunteer_profiles v where v.user_id = p.id)
-  and (
-    lower(trim(p.full_name)) in ('hi','hello','test','karna karna')
-    or p.email = 'karnayashvirat@gmail.com'
-  );
+drop policy if exists "Admins can delete donor_profiles" on public.donor_profiles;
+create policy "Admins can delete donor_profiles"
+  on public.donor_profiles for delete
+  using (public.is_admin());
 
--- 2. Enforce strict address validation on future inserts/updates
+drop policy if exists "Admins can delete ngo_profiles" on public.ngo_profiles;
+create policy "Admins can delete ngo_profiles"
+  on public.ngo_profiles for delete
+  using (public.is_admin());
+
+drop policy if exists "Admins can delete volunteer_profiles" on public.volunteer_profiles;
+create policy "Admins can delete volunteer_profiles"
+  on public.volunteer_profiles for delete
+  using (public.is_admin());
+
+-- 2. Secure Admin RPC to cleanly remove a non-admin user & all their dependent records
+create or replace function public.admin_delete_user(p_target_user_id uuid)
+returns boolean
+language plpgsql
+security definer
+set search_path = public, auth, pg_temp
+as $$
+declare
+  v_role user_role;
+begin
+  if not public.is_admin() then
+    raise exception 'Unauthorized: Admin privileges required';
+  end if;
+
+  select role into v_role from public.profiles where id = p_target_user_id;
+  if v_role = 'ADMIN' then
+    raise exception 'Administrator accounts cannot be removed';
+  end if;
+
+  delete from public.notifications where user_id = p_target_user_id;
+  delete from public.complaints where reporter_id = p_target_user_id;
+  delete from public.volunteer_tasks where volunteer_id = p_target_user_id or ngo_id = p_target_user_id;
+  delete from public.donation_requests where ngo_id = p_target_user_id;
+  delete from public.donations where donor_id = p_target_user_id;
+  delete from public.donor_profiles where user_id = p_target_user_id;
+  delete from public.ngo_profiles where user_id = p_target_user_id;
+  delete from public.volunteer_profiles where user_id = p_target_user_id;
+  delete from public.profiles where id = p_target_user_id and role <> 'ADMIN';
+  delete from auth.users where id = p_target_user_id;
+
+  return true;
+end;
+$$;
+
+grant execute on function public.admin_delete_user(uuid) to authenticated;
+
+-- 3. Immediately remove existing non-admin users who registered with fake/invalid addresses
+do $$
+declare
+  v_uid uuid;
+begin
+  for v_uid in
+    select p.id
+    from public.profiles p
+    left join public.donor_profiles d on d.user_id = p.id
+    left join public.ngo_profiles n on n.user_id = p.id
+    left join public.volunteer_profiles v on v.user_id = p.id
+    where p.role <> 'ADMIN'
+      and (
+        (p.role = 'NGO' and not public.is_valid_physical_address(n.full_address))
+        or (p.role = 'DONOR' and not public.is_valid_physical_address(d.address))
+        or (p.role = 'VOLUNTEER' and not public.is_valid_physical_address(v.address))
+      )
+  loop
+    delete from public.notifications where user_id = v_uid;
+    delete from public.complaints where reporter_id = v_uid;
+    delete from public.volunteer_tasks where volunteer_id = v_uid or ngo_id = v_uid;
+    delete from public.donation_requests where ngo_id = v_uid;
+    delete from public.donations where donor_id = v_uid;
+    delete from public.donor_profiles where user_id = v_uid;
+    delete from public.ngo_profiles where user_id = v_uid;
+    delete from public.volunteer_profiles where user_id = v_uid;
+    delete from public.profiles where id = v_uid and role <> 'ADMIN';
+    delete from auth.users where id = v_uid;
+  end loop;
+end $$;
+
+-- 4. Enforce strict address validation on future inserts/updates
 create or replace function public.enforce_valid_profile_address()
 returns trigger
 language plpgsql
@@ -53,10 +124,6 @@ begin
     v_addr := new.full_address;
   else
     v_addr := new.address;
-  end if;
-
-  if tg_table_name = 'volunteer_profiles' and trim(coalesce(v_addr, '')) = '' then
-    return new;
   end if;
 
   if not public.is_valid_physical_address(v_addr) then

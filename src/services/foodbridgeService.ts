@@ -615,10 +615,22 @@ export async function adminToggleUserSuspension(
 
 export async function adminRemoveInvalidUser(targetUserId: string): Promise<void> {
   if (isSupabaseConfigured && supabase) {
-    await supabase.from('donor_profiles').delete().eq('user_id', targetUserId);
-    await supabase.from('ngo_profiles').delete().eq('user_id', targetUserId);
-    await supabase.from('volunteer_profiles').delete().eq('user_id', targetUserId);
-    await supabase.from('profiles').delete().eq('id', targetUserId).neq('role', 'ADMIN');
+    const { error: rpcErr } = await supabase.rpc('admin_delete_user', {
+      p_target_user_id: targetUserId,
+    });
+    if (!rpcErr) return;
+
+    // Fallback to direct RLS delete if RPC not yet deployed
+    const { error: delErr } = await supabase
+      .from('profiles')
+      .delete()
+      .eq('id', targetUserId)
+      .neq('role', 'ADMIN');
+    if (delErr) {
+      throw new Error(
+        `Unable to delete user (${delErr.message}). Please run 20261230_address_validation_and_cleanup.sql in Supabase SQL Editor.`
+      );
+    }
     return;
   }
   const db = loadLocalEmptyOrPersisted();
