@@ -13,6 +13,7 @@ import { useAuth } from '../../contexts/AuthContext';
 import {
   acceptVolunteerTask,
   advanceVolunteerTaskStatus,
+  cancelVolunteerTask,
   verifyDeliveryOtp,
 } from '../../services/foodbridgeService';
 import { DeliveryMap } from '../../components/maps/DeliveryMap';
@@ -105,6 +106,21 @@ export const VolunteerTasksPage: React.FC = () => {
       setFeedback({
         type: 'err',
         msg: err instanceof Error ? err.message : 'OTP verification failed.',
+      });
+    }
+  };
+
+  const handleReleaseTask = async () => {
+    if (!activeTask || !user) return;
+    setFeedback(null);
+    try {
+      await cancelVolunteerTask(activeTask.id, user.id, 'Released by volunteer for reassignment');
+      await refreshDb();
+      setFeedback({ type: 'ok', msg: 'Task released. Donation is available for reassignment.' });
+    } catch (err) {
+      setFeedback({
+        type: 'err',
+        msg: err instanceof Error ? err.message : 'Unable to release task.',
       });
     }
   };
@@ -224,6 +240,15 @@ export const VolunteerTasksPage: React.FC = () => {
                 className="fb-btn-primary px-5 py-2.5 text-sm"
               >
                 Start Pickup Navigation
+              </button>
+            )}
+            {(activeTask.status === 'ASSIGNED' || activeTask.status === 'EN_ROUTE_PICKUP') && (
+              <button
+                type="button"
+                onClick={handleReleaseTask}
+                className="fb-btn-secondary px-4 py-2.5 text-sm text-[#DC4545] border-[#F6C8C8]"
+              >
+                Release Task
               </button>
             )}
             {(activeTask.status === 'ASSIGNED' || activeTask.status === 'EN_ROUTE_PICKUP') && (

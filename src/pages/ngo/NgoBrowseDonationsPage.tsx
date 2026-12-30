@@ -12,10 +12,13 @@ import { formatDateTime, isExpired } from '../../utils/format';
 const CATEGORIES: ('ALL' | FoodCategory)[] = [
   'ALL',
   'Cooked Meals',
+  'Biryani',
   'Rice',
+  'Curries',
   'Vegetables',
   'Fruits',
   'Bakery',
+  'Snacks',
   'Packaged Food',
   'Other',
 ];
@@ -121,6 +124,7 @@ export const NgoBrowseDonationsPage: React.FC = () => {
         <select
           value={category}
           onChange={(e) => setCategory(e.target.value as 'ALL' | FoodCategory)}
+          aria-label="Filter by food category"
           className="px-3 py-2 text-sm rounded-xl border border-[#E4EBE5] bg-white"
         >
           {CATEGORIES.map((c) => (

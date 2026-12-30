@@ -1,0 +1,10 @@
+# FOODBRIDGE — Fixed Issues Log
+
+1. **FB-01 (P1) — Service & Form Validation for Donations:** Fixed in [foodbridgeService.ts](src/services/foodbridgeService.ts) (`createDonation`) and [CreateDonationPage.tsx](src/pages/donor/CreateDonationPage.tsx) (`contactPhone` pattern & quantity/expiry checks). Retest: `DONOR-07`, `DONOR-09`, `DONOR-18`, `ADV-05` **PASS**.
+2. **FB-02 (P1) — Donor/NGO Food Category Alignment:** Added `Biryani`, `Curries`, `Snacks` to [NgoBrowseDonationsPage.tsx](src/pages/ngo/NgoBrowseDonationsPage.tsx) and `Cooked Meals` to [CreateDonationPage.tsx](src/pages/donor/CreateDonationPage.tsx). Retest: `NGO-05` **PASS**.
+3. **FB-03 (P1) — Volunteer Task Release & Duplicate Assignment Guard:** Added `cancelVolunteerTask()` and active-task guard in [foodbridgeService.ts](src/services/foodbridgeService.ts) and `Release Task` button in [VolunteerTasksPage.tsx](src/pages/volunteer/VolunteerTasksPage.tsx). Retest: `VOL-12`, `VOL-15` **PASS**.
+4. **FB-04 (P1) — Lifecycle History, Notifications & Impact Counters:** Updated `acceptDonationTransactional()` and `verifyDeliveryOtp()` in [foodbridgeService.ts](src/services/foodbridgeService.ts). Retest: `DONOR-13`, `DONOR-20` **PASS**.
+5. **FB-05 (P0) — Duplicate Phone Registration & Admin Suspension Guard:** Hardened `registerLocalAccount()` and `adminToggleUserSuspension()` in [foodbridgeService.ts](src/services/foodbridgeService.ts). Retest: `ADV-04`, `ADMIN-14` **PASS**.
+6. **FB-06 (P2) — Telugu Language Toggle & Offline Indicator:** Added `EN | తెలుగు` toggle and offline banner in [DashboardLayout.tsx](src/layouts/DashboardLayout.tsx). Retest: `FIRST-10`, `A11Y-02`, `A11Y-10` **PASS**.
+7. **FB-07 (P2) — 320px Mobile Horizontal Overflow:** Fixed `html, body` overflow in [index.css](src/index.css). Retest: `A11Y-04` **PASS**.
+8. **QA Dashboard Feature:** Added [AdminQaDashboardPage.tsx](src/pages/admin/AdminQaDashboardPage.tsx) at `/admin/qa-dashboard` wired to [public/qa-agent-results.json](public/qa-agent-results.json). Retest: `ADMIN-12` **PASS**.

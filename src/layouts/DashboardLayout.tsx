@@ -1,15 +1,37 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { NavLink, useNavigate } from 'react-router-dom';
 import {
   Bell,
+  Languages,
   LogOut,
   type LucideIcon,
   Settings,
   User as UserIcon,
   ShieldCheck,
+  WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { FoodBridgeLogo } from '../components/common/FoodBridgeLogo';
+
+const TELUGU_LABELS: Record<string, string> = {
+  Dashboard: 'డాష్‌బోర్డ్',
+  'Create Donation': 'దానం సృష్టించండి',
+  'My Donations': 'నా దానాలు',
+  'Available Food': 'అందుబాటులో ఉన్న ఆహారం',
+  Accepted: 'ఆమోదించబడినవి',
+  Verification: 'ధృవీకరణ',
+  'Pickup Tasks': 'పికప్ పనులు',
+  'History & Rewards': 'చరిత్ర & రివార్డులు',
+  Analytics: 'విశ్లేషణలు',
+  'NGO Verification': 'NGO ధృవీకరణ',
+  Users: 'వినియోగదారులు',
+  Monitoring: 'పర్యవేక్షణ',
+  'AI Testing': 'AI పరీక్ష',
+  'QA Dashboard': 'QA డాష్‌బోర్డ్',
+  Notifications: 'నోటిఫికేషన్లు',
+  'Profile & Settings': 'ప్రొఫైల్ & సెట్టింగ్స్',
+  'Sign Out': 'సైన్ అవుట్',
+};
 
 export interface NavItem {
   to: string;
@@ -30,6 +52,37 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
 }) => {
   const { user, db, dbError, logout, isLiveSupabase } = useAuth();
   const navigate = useNavigate();
+  const [lang, setLang] = useState<'en' | 'te'>(() => {
+    try {
+      return localStorage.getItem('foodbridge_lang') === 'te' ? 'te' : 'en';
+    } catch {
+      return 'en';
+    }
+  });
+  const [isOffline, setIsOffline] = useState(() =>
+    typeof navigator !== 'undefined' ? !navigator.onLine : false
+  );
+
+  useEffect(() => {
+    const onOnline = () => setIsOffline(false);
+    const onOffline = () => setIsOffline(true);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('offline', onOffline);
+    return () => {
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('offline', onOffline);
+    };
+  }, []);
+
+  const toggleLanguage = () => {
+    const next = lang === 'en' ? 'te' : 'en';
+    setLang(next);
+    try {
+      localStorage.setItem('foodbridge_lang', next);
+    } catch {}
+  };
+
+  const tLabel = (label: string) => (lang === 'te' ? TELUGU_LABELS[label] || label : label);
 
   const unreadCount = db.notifications.filter(
     (n) => n.user_id === user?.id && !n.is_read
@@ -72,7 +125,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
               }
             >
               <item.icon className="w-4 h-4 shrink-0" />
-              <span>{item.label}</span>
+              <span>{tLabel(item.label)}</span>
             </NavLink>
           ))}
         </nav>
@@ -88,7 +141,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           >
             <span className="flex items-center gap-3">
               <Bell className="w-4 h-4" />
-              Notifications
+              {tLabel('Notifications')}
             </span>
             {unreadCount > 0 && (
               <span className="px-2 py-0.5 text-xs font-bold rounded-full bg-[#DC4545] text-white">
@@ -106,7 +159,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             }
           >
             <UserIcon className="w-4 h-4" />
-            <span>Profile & Settings</span>
+            <span>{tLabel('Profile & Settings')}</span>
           </NavLink>
 
           <button
@@ -114,7 +167,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             className="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-medium text-[#DC4545] hover:bg-[#FDECEC] transition-colors"
           >
             <LogOut className="w-4 h-4" />
-            <span>Sign Out</span>
+            <span>{tLabel('Sign Out')}</span>
           </button>
         </div>
       </aside>
@@ -141,6 +194,15 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
           </div>
 
           <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={toggleLanguage}
+              className="px-2.5 py-1.5 rounded-xl bg-[#F7FAF8] border border-[#E4EBE5] text-xs font-semibold text-[#075C27] hover:bg-[#E6F5E9] inline-flex items-center gap-1"
+              aria-label="Toggle Telugu or English language"
+            >
+              <Languages className="w-3.5 h-3.5" />
+              <span>{lang === 'te' ? 'EN' : 'తెలుగు'}</span>
+            </button>
             <button
               onClick={() => navigate('/notifications')}
               className="relative p-2 rounded-xl bg-[#F7FAF8] border border-[#E4EBE5] text-[#17231B] hover:bg-[#E6F5E9]"
@@ -177,6 +239,14 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
         </header>
 
         <main className="flex-1 p-4 sm:p-6 max-w-6xl w-full mx-auto">
+          {isOffline && (
+            <div className="mb-4 p-3 rounded-xl bg-[#FFF5E5] border border-[#F5D6A7] text-[#B87300] text-xs font-medium flex items-center gap-2">
+              <WifiOff className="w-4 h-4 shrink-0" />
+              <span>
+                You are currently offline. Cached data remains viewable; reconnect to submit updates.
+              </span>
+            </div>
+          )}
           {dbError && (
             <div className="mb-4 p-3.5 rounded-xl bg-[#FDECEC] border border-[#F5C2C2] text-[#DC4545] text-xs font-medium">
               Database Error: {dbError}

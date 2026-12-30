@@ -19,6 +19,7 @@ const CATEGORIES: FoodCategory[] = [
   'Rice',
   'Biryani',
   'Curries',
+  'Cooked Meals',
   'Vegetables',
   'Fruits',
   'Bakery',
@@ -503,6 +504,8 @@ export const CreateDonationPage: React.FC = () => {
               <input
                 type="tel"
                 required
+                pattern="[0-9+\-\s()]{10,16}"
+                title="Enter a valid 10-digit mobile number"
                 value={contactPhone}
                 onChange={(e) => setContactPhone(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E4EBE5]"

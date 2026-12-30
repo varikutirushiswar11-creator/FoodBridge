@@ -5,6 +5,7 @@ import {
   BarChart3,
   Building2,
   ClipboardCheck,
+  ClipboardList,
   FlaskConical,
   LayoutDashboard,
   Package,
@@ -51,6 +52,7 @@ import { AdminNgoVerificationPage } from './pages/admin/AdminNgoVerificationPage
 import { AdminUsersPage } from './pages/admin/AdminUsersPage';
 import { AdminMonitoringPage } from './pages/admin/AdminMonitoringPage';
 import { AdminAiTestingPage } from './pages/admin/AdminAiTestingPage';
+import { AdminQaDashboardPage } from './pages/admin/AdminQaDashboardPage';
 
 const donorNav: NavItem[] = [
   { to: '/donor', label: 'Dashboard', icon: LayoutDashboard },
@@ -77,6 +79,7 @@ const adminNav: NavItem[] = [
   { to: '/admin/users', label: 'Users', icon: Users },
   { to: '/admin/monitoring', label: 'Monitoring', icon: ShieldAlert },
   { to: '/admin/ai-testing', label: 'AI Testing', icon: FlaskConical },
+  { to: '/admin/qa-dashboard', label: 'QA Dashboard', icon: ClipboardList },
 ];
 
 const SharedLayoutWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => {
@@ -296,6 +299,16 @@ export function App() {
               <ProtectedRoute allowedRoles={['ADMIN']}>
                 <DashboardLayout navItems={adminNav} roleLabel="Admin">
                   <AdminAiTestingPage />
+                </DashboardLayout>
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/admin/qa-dashboard"
+            element={
+              <ProtectedRoute allowedRoles={['ADMIN']}>
+                <DashboardLayout navItems={adminNav} roleLabel="Admin">
+                  <AdminQaDashboardPage />
                 </DashboardLayout>
               </ProtectedRoute>
             }

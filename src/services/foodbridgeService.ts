@@ -35,6 +35,16 @@ import { DEMO_DATABASE_STATE } from './demoSeed';
 const LOCAL_STORAGE_KEY = 'foodbridge_demo_state_v3';
 const SESSION_KEY = 'foodbridge_session_user_id';
 
+export function normalizePhoneDigits(phone: string): string {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+}
+
+export function isValidPhoneNumber(phone: string): boolean {
+  const digits = String(phone || '').replace(/\D/g, '');
+  return digits.length >= 10 && digits.length <= 15;
+}
+
 type Listener = () => void;
 const listeners = new Set<Listener>();
 
@@ -121,6 +131,13 @@ export function registerLocalAccount(input: {
   if (db.profiles.some((p) => p.email.toLowerCase() === input.email.trim().toLowerCase())) {
     throw new Error('An account with this email already exists.');
   }
+  const canonPhone = normalizePhoneDigits(input.phone);
+  if (!isValidPhoneNumber(input.phone)) {
+    throw new Error('Please enter a valid 10-digit mobile number.');
+  }
+  if (db.profiles.some((p) => normalizePhoneDigits(p.phone) === canonPhone)) {
+    throw new Error('An account with this mobile number already exists.');
+  }
 
   const userId = `user-${Date.now()}`;
   const profile: Profile = {
@@ -186,11 +203,44 @@ export async function createDonation(
   payload: Omit<Donation, 'id' | 'donor_id' | 'donor_name' | 'status' | 'created_at' | 'updated_at'>,
   imageFile: File | null = null
 ): Promise<Donation> {
+  if (!payload.food_name || !payload.food_name.trim()) {
+    throw new Error('Food name is required.');
+  }
+  if (!Number.isFinite(payload.quantity_kg) || payload.quantity_kg <= 0) {
+    throw new Error('Food quantity (kg) must be greater than 0.');
+  }
+  if (!Number.isFinite(payload.estimated_servings) || payload.estimated_servings <= 0) {
+    throw new Error('Estimated servings must be greater than 0.');
+  }
+  if (!isValidPhoneNumber(payload.contact_phone)) {
+    throw new Error('Please provide a valid 10-digit contact phone number.');
+  }
+  const prepMs = new Date(payload.prepared_at).getTime();
+  const untilMs = new Date(payload.available_until).getTime();
+  if (Number.isNaN(prepMs) || Number.isNaN(untilMs) || untilMs <= prepMs) {
+    throw new Error('"Available until" must be later than food preparation time.');
+  }
+  if (untilMs <= Date.now()) {
+    throw new Error('Cannot submit an already expired donation.');
+  }
+
   if (isSupabaseConfigured && supabase) {
     return await createDonationSupabase(donorId, payload, imageFile);
   }
 
   const db = loadLocalEmptyOrPersisted();
+  const nowMs = Date.now();
+  const isDuplicate = db.donations.some(
+    (d) =>
+      d.donor_id === donorId &&
+      d.food_name.trim().toLowerCase() === payload.food_name.trim().toLowerCase() &&
+      d.status === 'AVAILABLE' &&
+      nowMs - new Date(d.created_at).getTime() < 15000
+  );
+  if (isDuplicate) {
+    throw new Error('Duplicate donation detected. This food item was just submitted.');
+  }
+
   const donor = db.donorProfiles.find((d) => d.user_id === donorId);
   const profile = db.profiles.find((p) => p.id === donorId);
   const nowIso = new Date().toISOString();
@@ -287,6 +337,25 @@ export async function acceptDonationTransactional(
   donation.accepted_ngo_lat = ngo.latitude;
   donation.accepted_ngo_lng = ngo.longitude;
   donation.updated_at = new Date().toISOString();
+
+  db.donationHistory.unshift({
+    id: `hist-${Date.now()}`,
+    donation_id: donation.id,
+    new_status: 'ACCEPTED',
+    changed_by: ngoUserId,
+    note: `Accepted by ${ngo.organisation_name}`,
+    created_at: donation.updated_at,
+  });
+  db.notifications.unshift({
+    id: `notif-${Date.now()}`,
+    user_id: donation.donor_id,
+    title: 'Donation Accepted by NGO',
+    message: `${ngo.organisation_name} accepted "${donation.food_name}".`,
+    type: 'SUCCESS',
+    related_donation_id: donation.id,
+    is_read: false,
+    created_at: donation.updated_at,
+  });
   saveLocalState(db);
 }
 
@@ -352,6 +421,12 @@ export async function acceptVolunteerTask(
   }
 
   const db = loadLocalEmptyOrPersisted();
+  const existingActive = db.volunteerTasks.find(
+    (t) => t.volunteer_id === volunteerUserId && !['DELIVERED', 'CANCELLED'].includes(t.status)
+  );
+  if (existingActive) {
+    throw new Error('You already have an active delivery task. Complete or release it before accepting another.');
+  }
   const don = db.donations.find((d) => d.id === donation.id);
   if (!don || don.status !== 'ACCEPTED' || !don.accepted_ngo_id) {
     throw new Error('Donation is not available for volunteer pickup.');
@@ -368,6 +443,43 @@ export async function acceptVolunteerTask(
     assigned_at: new Date().toISOString(),
   });
   don.status = 'VOLUNTEER_ASSIGNED';
+  saveLocalState(db);
+}
+
+export async function cancelVolunteerTask(
+  taskId: string,
+  volunteerUserId: string,
+  reason = 'Volunteer unavailable'
+): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    // Release task back to ACCEPTED for safe reassignment
+    await supabase
+      .from('volunteer_tasks')
+      .update({ status: 'CANCELLED' })
+      .eq('id', taskId)
+      .eq('volunteer_id', volunteerUserId);
+    return;
+  }
+
+  const db = loadLocalEmptyOrPersisted();
+  const task = db.volunteerTasks.find((t) => t.id === taskId && t.volunteer_id === volunteerUserId);
+  if (!task) throw new Error('Task not found.');
+  if (task.status === 'DELIVERED') throw new Error('Delivered tasks cannot be cancelled.');
+
+  task.status = 'CANCELLED';
+  const don = db.donations.find((d) => d.id === task.donation_id);
+  if (don && don.status !== 'COMPLETED' && don.status !== 'CANCELLED') {
+    don.status = 'ACCEPTED';
+    don.updated_at = new Date().toISOString();
+    db.donationHistory.unshift({
+      id: `hist-${Date.now()}`,
+      donation_id: don.id,
+      new_status: 'ACCEPTED',
+      changed_by: volunteerUserId,
+      note: `Volunteer released task: ${reason}`,
+      created_at: don.updated_at,
+    });
+  }
   saveLocalState(db);
 }
 
@@ -435,8 +547,32 @@ export async function verifyDeliveryOtp(
   task.status = 'DELIVERED';
   task.delivered_at = new Date().toISOString();
   task.reward_points_earned = 50;
+
+  const vol = db.volunteerProfiles.find((v) => v.user_id === volunteerUserId);
+  if (vol) {
+    vol.total_pickups += 1;
+    vol.total_distance_km = Number((vol.total_distance_km + task.estimated_distance_km).toFixed(1));
+    vol.reward_points += 50;
+  }
+
   const don = db.donations.find((d) => d.id === task.donation_id);
-  if (don) don.status = 'COMPLETED';
+  if (don) {
+    don.status = 'COMPLETED';
+    don.updated_at = task.delivered_at;
+    const donor = db.donorProfiles.find((d) => d.user_id === don.donor_id);
+    if (donor) {
+      donor.total_donations += 1;
+      donor.total_meals_shared += don.estimated_servings;
+    }
+    db.donationHistory.unshift({
+      id: `hist-${Date.now()}`,
+      donation_id: don.id,
+      new_status: 'COMPLETED',
+      changed_by: volunteerUserId,
+      note: 'Delivery verified via OTP',
+      created_at: task.delivered_at,
+    });
+  }
   saveLocalState(db);
 }
 
@@ -468,6 +604,7 @@ export async function adminToggleUserSuspension(
   const db = loadLocalEmptyOrPersisted();
   const user = db.profiles.find((p) => p.id === targetUserId);
   if (!user) throw new Error('User not found.');
+  if (user.role === 'ADMIN') throw new Error('Administrator accounts cannot be suspended.');
   user.is_suspended = !currentlySuspended;
   saveLocalState(db);
 }
