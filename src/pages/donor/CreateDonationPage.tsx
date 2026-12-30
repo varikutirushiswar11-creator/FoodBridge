@@ -313,10 +313,14 @@ export const CreateDonationPage: React.FC = () => {
                     </span>
                   </div>
                   <p className="text-[#17231B]">
-                    {aiResult.classification === 'NON_FOOD_IMAGE'
-                      ? 'The uploaded image does not appear to contain identifiable food. Please upload a clear photograph of the actual food donation.'
-                      : aiResult.message}
+                    {aiResult.message ||
+                      'The uploaded image does not appear to contain identifiable food. Please upload a clear photograph of the actual food donation.'}
                   </p>
+                  {aiResult.visible_observations.length > 0 && (
+                    <p className="text-[11px] text-[#68746C]">
+                      AI saw: {aiResult.visible_observations.slice(0, 3).join(', ')}
+                    </p>
+                  )}
                   <p className="text-[11px] text-[#68746C]">
                     Image quality: <strong>{aiResult.image_quality}</strong>
                   </p>

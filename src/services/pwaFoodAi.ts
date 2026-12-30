@@ -165,7 +165,7 @@ async function extractEmbedding(model: mobilenet.MobileNet, canvas: HTMLCanvasEl
 
 // Map ImageNet class substrings to FoodBridge categories
 const FOOD_CLASS_RULES: Array<{ pattern: RegExp; category: FoodCategory; niceName?: string }> = [
-  { pattern: /biryani|pilaf|pulao|fried rice|risotto|paella/i, category: 'Biryani', niceName: 'Rice / Biryani Dish' },
+  { pattern: /biryani|pilaf|pulao|fried rice|risotto|paella/i, category: 'Biryani', niceName: 'Biryani / Rice Dish' },
   { pattern: /\brice\b|idli|dosa|pongal|khichdi|congee|sushi/i, category: 'Rice', niceName: 'Rice Dish' },
   { pattern: /curry|stew|soup|hotpot|consomme|guacamole|mashed potato|meat loaf|carbonara|spaghetti|noodle|dal|sambar|gravy/i, category: 'Curries', niceName: 'Cooked Curry / Meal' },
   { pattern: /banana|orange|lemon|fig|pineapple|pomegranate|strawberry|apple|granny smith|custard apple|jackfruit|mango|grape|melon|watermelon|peach|pear|fruit/i, category: 'Fruits' },
@@ -173,11 +173,80 @@ const FOOD_CLASS_RULES: Array<{ pattern: RegExp; category: FoodCategory; niceNam
   { pattern: /bakery|french loaf|bagel|pretzel|croissant|bread|bun|cake|pie|pastry|dough|muffin|donut|tart|waffle/i, category: 'Bakery' },
   { pattern: /pizza|cheeseburger|hamburger|hotdog|burrito|taco|sandwich|popcorn|chip|cracker|cookie|ice cream|chocolate|samosa|snack/i, category: 'Snacks' },
   { pattern: /packet|carton|water bottle|pop bottle|pill bottle|milk can|jar|tin|can\b|box/i, category: 'Packaged Food' },
-  { pattern: /plate|tray|bowl|dining table|restaurant|dish|food|meal|omelette|egg|tofu|cheese/i, category: 'Cooked Meals' },
+  {
+    pattern: /plate|platter|tray|bowl|soup bowl|mixing bowl|wok|frying pan|caldron|dutch oven|crock pot|rotisserie|drumstick|dining table|restaurant|dish|food|meal|omelette|egg|tofu|cheese|wooden spoon|ladle|spatula/i,
+    category: 'Cooked Meals',
+    niceName: 'Prepared Meal / Dish',
+  },
 ];
 
 const NON_FOOD_CLASS_PATTERN =
   /retriever|terrier|pug|poodle|shepherd|spaniel|bulldog|chihuahua|husky|dog|puppy|cat|tabby|persian|tiger|lion|bird|eagle|horse|cow|elephant|monkey|person|man|woman|groom|bride|suit|sunglasses|lipstick|wig|jersey|trench coat|sedan|cab|sports car|convertible|minivan|jeep|limousine|truck|bus|motorcycle|bicycle|scooter|castle|church|mosque|palace|skyscraper|cinema|library|bridge|fountain|tower|mountain|alp|valley|volcano|cliff|lakeside|seashore|coast|sandbar|sunset|cloud|monitor|screen|laptop|desktop computer|web site|television|keyboard|mouse|phone|bookcase|street sign|traffic light/i;
+
+/**
+ * Analyze visual food-likeness (warm/spice/rice/herb colors + fine grain texture)
+ * to help recognize Indian & regional dishes (e.g. Biryani, Curries, Thali) that
+ * ImageNet's 1000-class MobileNet labels lack.
+ */
+function analyzeFoodVisualFeatures(canvas: HTMLCanvasElement): {
+  isLikelyCookedFood: boolean;
+  isLikelyBiryaniOrRice: boolean;
+  warmRatio: number;
+  fineTextureScore: number;
+} {
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { isLikelyCookedFood: false, isLikelyBiryaniOrRice: false, warmRatio: 0, fineTextureScore: 0 };
+  }
+  const { data, width, height } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+  const total = width * height;
+  let warmFoodPixels = 0;
+  let saffronOrGoldPixels = 0;
+  let whiteRicePixels = 0;
+  let herbGreenPixels = 0;
+  let highFreqDiff = 0;
+
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const g = data[i + 1];
+    const b = data[i + 2];
+
+    // Warm cooked food / curry / roasted / saffron / spice tones
+    if (r > b + 20 && r > 70 && g > 40) {
+      warmFoodPixels++;
+      if (r > 165 && g > 110 && b < 120) {
+        saffronOrGoldPixels++;
+      }
+    }
+    // White / cream rice / raita tones
+    if (r > 185 && g > 180 && b > 155 && Math.abs(r - g) < 28) {
+      whiteRicePixels++;
+    }
+    // Fresh herb / vegetable greens
+    if (g > r + 15 && g > b + 15 && g > 65) {
+      herbGreenPixels++;
+    }
+    if (i >= 4) {
+      highFreqDiff += Math.abs(r - data[i - 4]) + Math.abs(g - data[i - 3]);
+    }
+  }
+
+  const warmRatio = warmFoodPixels / total;
+  const saffronRatio = saffronOrGoldPixels / total;
+  const riceRatio = whiteRicePixels / total;
+  const greenRatio = herbGreenPixels / total;
+  const fineTextureScore = highFreqDiff / (total * 2);
+
+  const isLikelyBiryaniOrRice =
+    (saffronRatio >= 0.12 && riceRatio >= 0.05 && fineTextureScore >= 18) ||
+    (warmRatio >= 0.3 && riceRatio >= 0.08 && fineTextureScore >= 20);
+
+  const isLikelyCookedFood =
+    isLikelyBiryaniOrRice ||
+    ((warmRatio + greenRatio >= 0.28) && fineTextureScore >= 16);
+
+  return { isLikelyCookedFood, isLikelyBiryaniOrRice, warmRatio, fineTextureScore };
+}
 
 function titleCase(str: string): string {
   return str
@@ -291,28 +360,88 @@ export async function classifyWithPwaAi(file: File): Promise<AiClassificationRes
     };
   }
 
-  // Zero-shot MobileNet food vs non-food decision
+  const visualFeatures = analyzeFoodVisualFeatures(canvas);
+
+  // Reject high-confidence non-food objects first (e.g. dogs, selfies, cars, buildings, screens)
+  const strongNonFoodMatch = predictions.find(
+    (p) => NON_FOOD_CLASS_PATTERN.test(p.className) && p.probability >= 0.22
+  );
+  if (strongNonFoodMatch) {
+    return {
+      is_food: false,
+      classification: 'NON_FOOD_IMAGE',
+      food_name: null,
+      food_category: null,
+      recognition_confidence: Number(strongNonFoodMatch.probability.toFixed(2)),
+      visible_observations: observations,
+      image_quality: qualityInfo.quality,
+      requires_manual_review: true,
+      message: `Non-food image detected (${titleCase(strongNonFoodMatch.className)}). Please upload a clear food photograph.`,
+      source: 'pwa-ai',
+    };
+  }
+
+  // Zero-shot MobileNet food / dishware decision
   for (const pred of predictions) {
     for (const rule of FOOD_CLASS_RULES) {
-      if (rule.pattern.test(pred.className) && pred.probability >= 0.08) {
+      if (rule.pattern.test(pred.className) && pred.probability >= 0.06) {
         const cleanName = titleCase(pred.className);
+        const isGenericDishware =
+          rule.category === 'Cooked Meals' &&
+          /plate|platter|tray|bowl|wok|pan|caldron|oven|pot|spoon|ladle|table/i.test(pred.className);
+
+        const resolvedCategory: FoodCategory =
+          isGenericDishware && visualFeatures.isLikelyBiryaniOrRice ? 'Biryani' : rule.category;
+        const resolvedName =
+          isGenericDishware && visualFeatures.isLikelyBiryaniOrRice
+            ? 'Biryani / Rice Dish'
+            : rule.niceName || cleanName;
+
         return {
           is_food: true,
           classification: 'FOOD_DETECTED',
-          food_name: rule.niceName || cleanName,
-          food_category: rule.category,
+          food_name: resolvedName,
+          food_category: resolvedCategory,
           recognition_confidence: Number(pred.probability.toFixed(2)),
           visible_observations: observations,
           image_quality: qualityInfo.quality,
           requires_manual_review: true,
-          message: `Food detected on-device (${cleanName}). Please verify the category.`,
+          message: `Food detected on-device (${resolvedName}). Please verify the dish name and category.`,
           source: 'pwa-ai',
         };
       }
     }
   }
 
-  // Check if clearly non-food
+  // Visual food-color & grain-texture fallback for regional/Indian dishes (Biryani, Curries, Thali)
+  // when MobileNet's 1000 ImageNet classes lack the exact dish name.
+  if (visualFeatures.isLikelyCookedFood && qualityInfo.quality === 'GOOD') {
+    const inferredName = visualFeatures.isLikelyBiryaniOrRice
+      ? 'Biryani / Rice Dish'
+      : 'Cooked Meal / Curry';
+    const inferredCategory: FoodCategory = visualFeatures.isLikelyBiryaniOrRice
+      ? 'Biryani'
+      : 'Cooked Meals';
+    return {
+      is_food: true,
+      classification: 'FOOD_DETECTED',
+      food_name: inferredName,
+      food_category: inferredCategory,
+      recognition_confidence: 0.72,
+      visible_observations: [
+        visualFeatures.isLikelyBiryaniOrRice
+          ? 'Detected saffron/golden rice grains & garnish'
+          : 'Detected cooked food colors & texture',
+        ...observations.slice(0, 2),
+      ],
+      image_quality: qualityInfo.quality,
+      requires_manual_review: true,
+      message: `Food detected via visual dish analysis (${inferredName}). Please verify the dish name and category.`,
+      source: 'pwa-ai',
+    };
+  }
+
+  // Check if any lower-confidence non-food class matched
   const nonFoodMatch = predictions.find((p) => NON_FOOD_CLASS_PATTERN.test(p.className));
   if (nonFoodMatch) {
     return {
@@ -338,7 +467,8 @@ export async function classifyWithPwaAi(file: File): Promise<AiClassificationRes
     visible_observations: observations,
     image_quality: qualityInfo.quality,
     requires_manual_review: true,
-    message: 'No identifiable food detected. You can train the PWA AI on this dish in Admin AI Testing.',
+    message:
+      'AI could not match this photo to a known food class. Please upload a clearer top-down food photo or train this dish in Admin AI Testing.',
     source: 'pwa-ai',
   };
 }
