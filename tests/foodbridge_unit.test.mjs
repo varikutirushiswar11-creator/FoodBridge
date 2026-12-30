@@ -36,4 +36,5 @@ test('FoodBridge Service & UI integrity checks', () => {
   assert.ok(geo.includes('parseGoogleMapsCoordinates'));
   assert.ok(geo.includes('isValidCoordinates'));
   assert.ok(geo.includes('getGoogleMapsRouteUrl'));
+  assert.ok(geo.includes('validateRealAddress'));
 });

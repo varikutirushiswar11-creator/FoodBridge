@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
-import { Building2, CheckCircle2, FileText, XCircle } from 'lucide-react';
+import { AlertTriangle, Building2, CheckCircle2, FileText, Trash2, XCircle } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { adminVerifyNgo } from '../../services/foodbridgeService';
+import { adminRemoveInvalidUser, adminVerifyNgo } from '../../services/foodbridgeService';
+import { validateRealAddress } from '../../utils/geo';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { Modal } from '../../components/common/Modal';
 import type { NgoProfile } from '../../types';
@@ -94,7 +95,12 @@ export const AdminNgoVerificationPage: React.FC = () => {
                 <strong>Contact:</strong> {selectedNgo.contact_person} ({selectedNgo.email})
               </p>
               <p>
-                <strong>Address:</strong> {selectedNgo.full_address}
+                <strong>Address:</strong> {selectedNgo.full_address}{' '}
+                {!validateRealAddress(selectedNgo.full_address).valid && (
+                  <span className="ml-1 inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDECEC] text-[#DC4545] text-[10px] font-bold">
+                    <AlertTriangle className="w-3 h-3" /> Invalid Address
+                  </span>
+                )}
               </p>
             </div>
 
@@ -147,6 +153,16 @@ export const AdminNgoVerificationPage: React.FC = () => {
                 className="flex-1 py-2.5 text-xs rounded-xl bg-[#FDECEC] text-[#DC4545] font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#FAD4D4]"
               >
                 <XCircle className="w-4 h-4" /> Reject NGO
+              </button>
+              <button
+                onClick={async () => {
+                  await adminRemoveInvalidUser(selectedNgo.user_id);
+                  await refreshDb();
+                  setSelectedNgo(null);
+                }}
+                className="py-2.5 px-3 text-xs rounded-xl bg-[#DC4545] text-white font-semibold inline-flex items-center justify-center gap-1.5 hover:bg-[#B93535]"
+              >
+                <Trash2 className="w-4 h-4" /> Remove
               </button>
             </div>
           </div>

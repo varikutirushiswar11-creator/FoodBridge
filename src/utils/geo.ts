@@ -83,3 +83,62 @@ export function getNavigationUrl(
   }
   return `https://www.openstreetmap.org/directions?to=${lat},${lng}`;
 }
+
+const JUNK_ADDRESS_WORDS = new Set([
+  'hi', 'hii', 'hello', 'hey', 'test', 'testing', 'asdf', 'qwerty',
+  'abc', 'abcd', 'xyz', 'na', 'n/a', 'none', 'nil', 'null', 'fake',
+  'sample', 'demo', 'ok', 'yes', 'no', 'nothing', 'unknown', 'aaa', 'bbb'
+]);
+
+/**
+ * Validates that a user-provided street/organisation address is real and complete.
+ * Rejects placeholders like "hi", "hello", "test", single words, or gibberish.
+ */
+export function validateRealAddress(address?: string | null): { valid: boolean; reason?: string } {
+  const clean = String(address || '').trim();
+  if (clean.length < 10) {
+    return {
+      valid: false,
+      reason: 'Please enter a complete street/area address (at least 10 characters, e.g. "MG Road, Tirupati 517501").',
+    };
+  }
+
+  const lower = clean.toLowerCase();
+  if (JUNK_ADDRESS_WORDS.has(lower)) {
+    return {
+      valid: false,
+      reason: `"${clean}" is not a valid address. Please enter your real street, area, and city.`,
+    };
+  }
+
+  if (/(.)\1{4,}/.test(lower)) {
+    return {
+      valid: false,
+      reason: 'Address contains invalid repeating characters. Please enter a real address.',
+    };
+  }
+
+  const words = clean.split(/[\s,]+/).filter((w) => w.length >= 2);
+  if (words.length < 2) {
+    return {
+      valid: false,
+      reason: 'Please include both street/area and city/town in your address.',
+    };
+  }
+
+  if (words.every((w) => JUNK_ADDRESS_WORDS.has(w.toLowerCase()))) {
+    return {
+      valid: false,
+      reason: 'Please enter a real physical address instead of placeholder words.',
+    };
+  }
+
+  if (!/[a-zA-Z\u0C00-\u0C7F]{3,}/.test(clean)) {
+    return {
+      valid: false,
+      reason: 'Address must include real street/city names (not just numbers or symbols).',
+    };
+  }
+
+  return { valid: true };
+}

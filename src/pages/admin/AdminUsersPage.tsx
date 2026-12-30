@@ -1,13 +1,41 @@
 import React, { useState } from 'react';
-import { Search, ShieldOff, ShieldCheck } from 'lucide-react';
+import { AlertTriangle, Search, ShieldOff, ShieldCheck, Trash2 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { adminToggleUserSuspension } from '../../services/foodbridgeService';
+import { adminRemoveInvalidUser, adminToggleUserSuspension } from '../../services/foodbridgeService';
+import { validateRealAddress } from '../../utils/geo';
 import type { UserRole } from '../../types';
 
 export const AdminUsersPage: React.FC = () => {
   const { db, refreshDb } = useAuth();
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<'ALL' | UserRole>('ALL');
+  const [cleaning, setCleaning] = useState(false);
+
+  const getAddressForUser = (userId: string, role: UserRole): string => {
+    if (role === 'DONOR') return db.donorProfiles.find((d) => d.user_id === userId)?.address || '';
+    if (role === 'NGO') return db.ngoProfiles.find((n) => n.user_id === userId)?.full_address || '';
+    if (role === 'VOLUNTEER') return db.volunteerProfiles.find((v) => v.user_id === userId)?.address || '';
+    return '';
+  };
+
+  const invalidAddressUsers = db.profiles.filter((u) => {
+    if (u.role === 'ADMIN') return false;
+    const addr = getAddressForUser(u.id, u.role);
+    return !validateRealAddress(addr).valid;
+  });
+
+  const handleRemoveAllInvalid = async () => {
+    if (invalidAddressUsers.length === 0) return;
+    setCleaning(true);
+    try {
+      for (const u of invalidAddressUsers) {
+        await adminRemoveInvalidUser(u.id);
+      }
+      await refreshDb();
+    } finally {
+      setCleaning(false);
+    }
+  };
 
   const filtered = db.profiles.filter((u) => {
     if (roleFilter !== 'ALL' && u.role !== roleFilter) return false;
@@ -23,11 +51,28 @@ export const AdminUsersPage: React.FC = () => {
 
   return (
     <div className="space-y-5">
-      <div>
-        <h1 className="text-2xl font-bold text-[#17231B]">User Management</h1>
-        <p className="text-sm text-[#68746C]">
-          Search, filter, and manage Donors, NGOs, Volunteers, and Admins.
-        </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold text-[#17231B]">User Management</h1>
+          <p className="text-sm text-[#68746C]">
+            Search, filter, and manage Donors, NGOs, Volunteers, and Admins.
+          </p>
+        </div>
+        {invalidAddressUsers.length > 0 && (
+          <button
+            type="button"
+            disabled={cleaning}
+            onClick={() => void handleRemoveAllInvalid()}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold bg-[#FDECEC] text-[#DC4545] hover:bg-[#FAD4D4] inline-flex items-center gap-1.5 self-start"
+          >
+            <Trash2 className="w-3.5 h-3.5" />
+            <span>
+              {cleaning
+                ? 'Removing...'
+                : `Remove ${invalidAddressUsers.length} Invalid-Address User(s)`}
+            </span>
+          </button>
+        )}
       </div>
 
       <div className="fb-card p-4 flex flex-col sm:flex-row gap-3">
@@ -60,16 +105,31 @@ export const AdminUsersPage: React.FC = () => {
             <tr>
               <th className="px-4 py-3">Name</th>
               <th className="px-4 py-3">Email</th>
+              <th className="px-4 py-3">Address</th>
               <th className="px-4 py-3">Role</th>
               <th className="px-4 py-3">Status</th>
               <th className="px-4 py-3 text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E4EBE5]">
-            {filtered.map((u) => (
+            {filtered.map((u) => {
+              const userAddr = getAddressForUser(u.id, u.role);
+              const addrValid = u.role === 'ADMIN' || validateRealAddress(userAddr).valid;
+              return (
               <tr key={u.id} className="hover:bg-[#F7FAF8]">
                 <td className="px-4 py-3 font-semibold text-[#17231B]">{u.full_name}</td>
                 <td className="px-4 py-3 text-[#68746C]">{u.email}</td>
+                <td className="px-4 py-3 text-xs">
+                  {u.role === 'ADMIN' ? (
+                    <span className="text-[#68746C]">—</span>
+                  ) : addrValid ? (
+                    <span className="text-[#17231B]">{userAddr}</span>
+                  ) : (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#FDECEC] text-[#DC4545] font-semibold">
+                      <AlertTriangle className="w-3 h-3" /> Invalid ({userAddr || 'Empty'})
+                    </span>
+                  )}
+                </td>
                 <td className="px-4 py-3">
                   <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-[#E6F5E9] text-[#075C27]">
                     {u.role}
@@ -88,29 +148,42 @@ export const AdminUsersPage: React.FC = () => {
                 </td>
                 <td className="px-4 py-3 text-right">
                   {u.role !== 'ADMIN' && (
-                    <button
-                      onClick={async () => {
-                        await adminToggleUserSuspension(u.id, u.is_suspended);
-                        await refreshDb();
-                      }}
-                      className={`text-xs font-semibold inline-flex items-center gap-1 ${
-                        u.is_suspended ? 'text-[#168A36]' : 'text-[#DC4545]'
-                      } hover:underline`}
-                    >
-                      {u.is_suspended ? (
-                        <>
-                          <ShieldCheck className="w-3.5 h-3.5" /> Restore
-                        </>
-                      ) : (
-                        <>
-                          <ShieldOff className="w-3.5 h-3.5" /> Suspend
-                        </>
-                      )}
-                    </button>
+                    <div className="inline-flex items-center gap-3">
+                      <button
+                        onClick={async () => {
+                          await adminToggleUserSuspension(u.id, u.is_suspended);
+                          await refreshDb();
+                        }}
+                        className={`text-xs font-semibold inline-flex items-center gap-1 ${
+                          u.is_suspended ? 'text-[#168A36]' : 'text-[#DC4545]'
+                        } hover:underline`}
+                      >
+                        {u.is_suspended ? (
+                          <>
+                            <ShieldCheck className="w-3.5 h-3.5" /> Restore
+                          </>
+                        ) : (
+                          <>
+                            <ShieldOff className="w-3.5 h-3.5" /> Suspend
+                          </>
+                        )}
+                      </button>
+                      <button
+                        onClick={async () => {
+                          await adminRemoveInvalidUser(u.id);
+                          await refreshDb();
+                        }}
+                        className="text-xs font-semibold text-[#DC4545] hover:underline inline-flex items-center gap-1"
+                        title="Remove user"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" /> Remove
+                      </button>
+                    </div>
                   )}
                 </td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

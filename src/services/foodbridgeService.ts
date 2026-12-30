@@ -29,7 +29,7 @@ import {
   uploadNgoDocumentSupabase,
   verifyDeliveryOtpSupabase,
 } from './supabaseDb';
-import { calculateDistanceKm, estimateTravelMinutes } from '../utils/geo';
+import { calculateDistanceKm, estimateTravelMinutes, validateRealAddress } from '../utils/geo';
 import { DEMO_DATABASE_STATE } from './demoSeed';
 
 const LOCAL_STORAGE_KEY = 'foodbridge_demo_state_v3';
@@ -137,6 +137,10 @@ export function registerLocalAccount(input: {
   }
   if (db.profiles.some((p) => normalizePhoneDigits(p.phone) === canonPhone)) {
     throw new Error('An account with this mobile number already exists.');
+  }
+  const addrCheck = validateRealAddress(input.address);
+  if (!addrCheck.valid) {
+    throw new Error(addrCheck.reason || 'Please enter a valid physical address.');
   }
 
   const userId = `user-${Date.now()}`;
@@ -606,6 +610,25 @@ export async function adminToggleUserSuspension(
   if (!user) throw new Error('User not found.');
   if (user.role === 'ADMIN') throw new Error('Administrator accounts cannot be suspended.');
   user.is_suspended = !currentlySuspended;
+  saveLocalState(db);
+}
+
+export async function adminRemoveInvalidUser(targetUserId: string): Promise<void> {
+  if (isSupabaseConfigured && supabase) {
+    await supabase.from('donor_profiles').delete().eq('user_id', targetUserId);
+    await supabase.from('ngo_profiles').delete().eq('user_id', targetUserId);
+    await supabase.from('volunteer_profiles').delete().eq('user_id', targetUserId);
+    await supabase.from('profiles').delete().eq('id', targetUserId).neq('role', 'ADMIN');
+    return;
+  }
+  const db = loadLocalEmptyOrPersisted();
+  const target = db.profiles.find((p) => p.id === targetUserId);
+  if (!target) return;
+  if (target.role === 'ADMIN') throw new Error('Administrator accounts cannot be removed.');
+  db.profiles = db.profiles.filter((p) => p.id !== targetUserId);
+  db.donorProfiles = db.donorProfiles.filter((d) => d.user_id !== targetUserId);
+  db.ngoProfiles = db.ngoProfiles.filter((n) => n.user_id !== targetUserId);
+  db.volunteerProfiles = db.volunteerProfiles.filter((v) => v.user_id !== targetUserId);
   saveLocalState(db);
 }
 

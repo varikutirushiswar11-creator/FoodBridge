@@ -9,7 +9,9 @@ import {
   registerLocalAccount,
   setStoredSessionUserId,
   subscribeDb,
+  isValidPhoneNumber,
 } from '../services/foodbridgeService';
+import { validateRealAddress } from '../utils/geo';
 import { EMPTY_DATABASE_STATE } from '../services/supabaseDb';
 
 export interface PendingOAuthUser {
@@ -290,6 +292,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     if ((input.role as string) === 'ADMIN') {
       throw new Error('Admin accounts cannot be created via public registration.');
     }
+    if (!isValidPhoneNumber(input.phone)) {
+      throw new Error('Please enter a valid 10-digit mobile number.');
+    }
+    const addrCheck = validateRealAddress(input.address);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Please enter a valid physical address.');
+    }
 
     // Prevent duplicate profile creation
     const { data: existing } = await supabase
@@ -371,6 +380,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }): Promise<Profile> => {
     if ((input.role as string) === 'ADMIN') {
       throw new Error('Admin accounts cannot be created via public registration.');
+    }
+    if (!isValidPhoneNumber(input.phone)) {
+      throw new Error('Please enter a valid 10-digit mobile number.');
+    }
+    const addrCheck = validateRealAddress(input.address);
+    if (!addrCheck.valid) {
+      throw new Error(addrCheck.reason || 'Please enter a valid physical address.');
     }
 
     if (isSupabaseConfigured && supabase) {
