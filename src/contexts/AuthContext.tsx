@@ -400,9 +400,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             'Supabase free email limit reached (2 confirmation emails/hour). Please tap "Continue with Google" above for instant signup, or disable "Confirm email" / add Custom SMTP in Supabase Auth settings.'
           );
         }
-        throw error;
+        if (/already registered|already exists/i.test(error.message)) {
+          throw new Error('An account with this email already exists. Please sign in instead.');
+        }
+        throw new Error(error.message || 'Authentication signup failed.');
       }
-      if (!data.user) throw new Error('Registration failed.');
+      if (!data.user) throw new Error('Registration failed: no user record returned.');
+      if (!data.session) {
+        throw new Error(
+          'Account created, but Supabase "Confirm email" is enabled so no active session was issued yet. Please check your email inbox to confirm before signing in, or tap "Continue with Google" for instant signup.'
+        );
+      }
 
       const { data: prof, error: profErr } = await supabase
         .from('profiles')
@@ -415,16 +423,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         })
         .select()
         .single();
-      if (profErr) throw profErr;
+      if (profErr) throw new Error(profErr.message || 'Failed to save user profile.');
 
       if (input.role === 'DONOR') {
-        await supabase.from('donor_profiles').insert({
+        const { error: donorErr } = await supabase.from('donor_profiles').insert({
           user_id: data.user.id,
           business_name: input.organisationOrBusinessName || input.full_name,
           address: input.address || '',
         });
+        if (donorErr) throw new Error(donorErr.message || 'Failed to save donor profile.');
       } else if (input.role === 'NGO') {
-        await supabase.from('ngo_profiles').insert({
+        const { error: ngoErr } = await supabase.from('ngo_profiles').insert({
           user_id: data.user.id,
           organisation_name: input.organisationOrBusinessName || input.full_name,
           organisation_type: input.organisationType || 'Trust',
@@ -434,11 +443,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           email: input.email,
           full_address: input.address || '',
         });
+        if (ngoErr) throw new Error(ngoErr.message || 'Failed to save NGO profile.');
       } else if (input.role === 'VOLUNTEER') {
-        await supabase.from('volunteer_profiles').insert({
+        const { error: volErr } = await supabase.from('volunteer_profiles').insert({
           user_id: data.user.id,
           vehicle_type: input.vehicleType || 'Two-Wheeler',
         });
+        if (volErr) throw new Error(volErr.message || 'Failed to save volunteer profile.');
       }
 
       setUser(prof as Profile);

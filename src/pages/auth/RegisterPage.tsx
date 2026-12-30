@@ -61,7 +61,16 @@ export const RegisterPage: React.FC = () => {
       };
       navigate(routeMap[profile.role]);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Registration failed.');
+      const message =
+        err instanceof Error
+          ? err.message
+          : typeof err === 'object' &&
+              err !== null &&
+              'message' in err &&
+              typeof (err as { message?: unknown }).message === 'string'
+            ? (err as { message: string }).message
+            : 'Registration failed.';
+      setError(message);
     } finally {
       setSubmitting(false);
     }
