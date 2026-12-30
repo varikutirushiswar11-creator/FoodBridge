@@ -16,6 +16,7 @@ import {
   Users,
 } from 'lucide-react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { LanguageProvider } from './contexts/LanguageContext';
 import { ProtectedRoute } from './routes/ProtectedRoute';
 import { DashboardLayout, type NavItem } from './layouts/DashboardLayout';
 import { InstallPwaBanner } from './components/common/InstallPwaBanner';
@@ -113,7 +114,8 @@ const RootRedirect: React.FC = () => {
 
 export function App() {
   return (
-    <AuthProvider>
+    <LanguageProvider>
+      <AuthProvider>
       <BrowserRouter basename={import.meta.env.BASE_URL}>
         <Routes>
           <Route path="/" element={<RootRedirect />} />
@@ -319,6 +321,7 @@ export function App() {
         <InstallPwaBanner />
       </BrowserRouter>
     </AuthProvider>
+    </LanguageProvider>
   );
 }
 

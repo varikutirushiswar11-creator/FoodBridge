@@ -11,27 +11,8 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { FoodBridgeLogo } from '../components/common/FoodBridgeLogo';
-
-const TELUGU_LABELS: Record<string, string> = {
-  Dashboard: 'డాష్‌బోర్డ్',
-  'Create Donation': 'దానం సృష్టించండి',
-  'My Donations': 'నా దానాలు',
-  'Available Food': 'అందుబాటులో ఉన్న ఆహారం',
-  Accepted: 'ఆమోదించబడినవి',
-  Verification: 'ధృవీకరణ',
-  'Pickup Tasks': 'పికప్ పనులు',
-  'History & Rewards': 'చరిత్ర & రివార్డులు',
-  Analytics: 'విశ్లేషణలు',
-  'NGO Verification': 'NGO ధృవీకరణ',
-  Users: 'వినియోగదారులు',
-  Monitoring: 'పర్యవేక్షణ',
-  'AI Testing': 'AI పరీక్ష',
-  'QA Dashboard': 'QA డాష్‌బోర్డ్',
-  Notifications: 'నోటిఫికేషన్లు',
-  'Profile & Settings': 'ప్రొఫైల్ & సెట్టింగ్స్',
-  'Sign Out': 'సైన్ అవుట్',
-};
 
 export interface NavItem {
   to: string;
@@ -51,14 +32,8 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
   children,
 }) => {
   const { user, db, dbError, logout, isLiveSupabase } = useAuth();
+  const { lang, toggleLanguage, t: tLabel } = useLanguage();
   const navigate = useNavigate();
-  const [lang, setLang] = useState<'en' | 'te'>(() => {
-    try {
-      return localStorage.getItem('foodbridge_lang') === 'te' ? 'te' : 'en';
-    } catch {
-      return 'en';
-    }
-  });
   const [isOffline, setIsOffline] = useState(() =>
     typeof navigator !== 'undefined' ? !navigator.onLine : false
   );
@@ -73,16 +48,6 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
       window.removeEventListener('offline', onOffline);
     };
   }, []);
-
-  const toggleLanguage = () => {
-    const next = lang === 'en' ? 'te' : 'en';
-    setLang(next);
-    try {
-      localStorage.setItem('foodbridge_lang', next);
-    } catch {}
-  };
-
-  const tLabel = (label: string) => (lang === 'te' ? TELUGU_LABELS[label] || label : label);
 
   const unreadCount = db.notifications.filter(
     (n) => n.user_id === user?.id && !n.is_read
@@ -197,6 +162,7 @@ export const DashboardLayout: React.FC<DashboardLayoutProps> = ({
             <button
               type="button"
               onClick={toggleLanguage}
+              data-no-translate="true"
               className="px-2.5 py-1.5 rounded-xl bg-[#F7FAF8] border border-[#E4EBE5] text-xs font-semibold text-[#075C27] hover:bg-[#E6F5E9] inline-flex items-center gap-1"
               aria-label="Toggle Telugu or English language"
             >
