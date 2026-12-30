@@ -682,3 +682,54 @@ export async function adminUpdatePlatformSettings(settings: PlatformSettings): P
   db.platformSettings = settings;
   saveLocalState(db);
 }
+
+export async function updateLiveLocation(
+  userId: string,
+  role: UserRole,
+  lat: number,
+  lng: number
+): Promise<void> {
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return;
+
+  if (isSupabaseConfigured && supabase) {
+    if (role === 'VOLUNTEER') {
+      await supabase
+        .from('volunteer_profiles')
+        .update({ current_latitude: lat, current_longitude: lng })
+        .eq('user_id', userId);
+    } else if (role === 'DONOR') {
+      await supabase
+        .from('donor_profiles')
+        .update({ latitude: lat, longitude: lng })
+        .eq('user_id', userId);
+    } else if (role === 'NGO') {
+      await supabase
+        .from('ngo_profiles')
+        .update({ latitude: lat, longitude: lng })
+        .eq('user_id', userId);
+    }
+    return;
+  }
+
+  const db = loadLocalEmptyOrPersisted();
+  if (role === 'VOLUNTEER') {
+    const v = db.volunteerProfiles.find((item) => item.user_id === userId);
+    if (v) {
+      v.current_latitude = lat;
+      v.current_longitude = lng;
+    }
+  } else if (role === 'DONOR') {
+    const d = db.donorProfiles.find((item) => item.user_id === userId);
+    if (d) {
+      d.latitude = lat;
+      d.longitude = lng;
+    }
+  } else if (role === 'NGO') {
+    const n = db.ngoProfiles.find((item) => item.user_id === userId);
+    if (n) {
+      n.latitude = lat;
+      n.longitude = lng;
+    }
+  }
+  saveLocalState(db);
+}

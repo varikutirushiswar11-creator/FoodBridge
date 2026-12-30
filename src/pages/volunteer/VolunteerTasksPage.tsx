@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
+  ExternalLink,
   KeyRound,
   LocateFixed,
   MapPin,
@@ -14,12 +15,18 @@ import {
   acceptVolunteerTask,
   advanceVolunteerTaskStatus,
   cancelVolunteerTask,
+  updateLiveLocation,
   verifyDeliveryOtp,
 } from '../../services/foodbridgeService';
 import { DeliveryMap } from '../../components/maps/DeliveryMap';
 import { StatusBadge } from '../../components/common/StatusBadge';
 import { EmptyState } from '../../components/common/EmptyState';
-import { calculateDistanceKm, estimateTravelMinutes, getNavigationUrl } from '../../utils/geo';
+import {
+  calculateDistanceKm,
+  estimateTravelMinutes,
+  getGoogleMapsViewUrl,
+  getNavigationUrl,
+} from '../../utils/geo';
 
 export const VolunteerTasksPage: React.FC = () => {
   const { user, db, refreshDb } = useAuth();
@@ -45,13 +52,33 @@ export const VolunteerTasksPage: React.FC = () => {
     }
     navigator.geolocation.getCurrentPosition(
       (pos) => {
-        setUserCoords({ lat: pos.coords.latitude, lng: pos.coords.longitude });
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setUserCoords({ lat, lng });
+        if (user) void updateLiveLocation(user.id, 'VOLUNTEER', lat, lng);
       },
       () => {
         setGeoError('Location permission denied. Using pickup/delivery coordinates on map.');
-      }
+      },
+      { enableHighAccuracy: true, timeout: 10000 }
     );
   };
+
+  // Realtime GPS watchPosition when volunteer has an active delivery task
+  useEffect(() => {
+    if (!activeTask || !user || !navigator.geolocation) return;
+    const watchId = navigator.geolocation.watchPosition(
+      (pos) => {
+        const lat = Number(pos.coords.latitude.toFixed(6));
+        const lng = Number(pos.coords.longitude.toFixed(6));
+        setUserCoords({ lat, lng });
+        void updateLiveLocation(user.id, 'VOLUNTEER', lat, lng);
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 10000 }
+    );
+    return () => navigator.geolocation.clearWatch(watchId);
+  }, [activeTask?.id, user?.id]);
 
   const handleAcceptTask = async (donationId: string) => {
     if (!user) return;
@@ -134,13 +161,26 @@ export const VolunteerTasksPage: React.FC = () => {
             Accept nearby food rescues, navigate via OpenStreetMap, and verify delivery with OTP.
           </p>
         </div>
-        <button
-          onClick={requestGeolocation}
-          className="fb-btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 self-start"
-        >
-          <LocateFixed className="w-4 h-4" />
-          <span>{userCoords ? 'Location Active' : 'Enable My Location'}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 self-start">
+          {userCoords && (
+            <a
+              href={getGoogleMapsViewUrl(userCoords.lat, userCoords.lng)}
+              target="_blank"
+              rel="noreferrer"
+              className="fb-btn-secondary px-3 py-2 text-xs inline-flex items-center gap-1.5 text-[#075C27]"
+            >
+              <span>Share in Google Maps</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </a>
+          )}
+          <button
+            onClick={requestGeolocation}
+            className="fb-btn-secondary px-3.5 py-2 text-xs inline-flex items-center gap-1.5"
+          >
+            <LocateFixed className="w-4 h-4" />
+            <span>{userCoords ? 'Live GPS Sharing Active' : 'Share Live Location'}</span>
+          </button>
+        </div>
       </div>
 
       {geoError && (
@@ -204,13 +244,13 @@ export const VolunteerTasksPage: React.FC = () => {
                 href={getNavigationUrl(
                   activeDonation.pickup_latitude,
                   activeDonation.pickup_longitude,
-                  'openstreetmap'
+                  'google'
                 )}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-[#168A36] font-semibold mt-1.5 hover:underline"
               >
-                <Navigation className="w-3.5 h-3.5" /> Navigate to Donor
+                <Navigation className="w-3.5 h-3.5" /> Navigate to Donor (Google Maps)
               </a>
             </div>
             <div>
@@ -221,13 +261,13 @@ export const VolunteerTasksPage: React.FC = () => {
                 href={getNavigationUrl(
                   activeDonation.accepted_ngo_lat || 16.5193,
                   activeDonation.accepted_ngo_lng || 80.6305,
-                  'openstreetmap'
+                  'google'
                 )}
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1 text-[#168A36] font-semibold mt-1.5 hover:underline"
               >
-                <Navigation className="w-3.5 h-3.5" /> Navigate to NGO
+                <Navigation className="w-3.5 h-3.5" /> Navigate to NGO (Google Maps)
               </a>
             </div>
           </div>

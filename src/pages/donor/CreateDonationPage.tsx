@@ -5,14 +5,18 @@ import {
   Camera,
   CheckCircle2,
   Edit3,
+  ExternalLink,
   Loader2,
+  LocateFixed,
+  MapPin,
   ShieldAlert,
   Sparkles,
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { classifyFoodImage } from '../../services/aiService';
-import { createDonation } from '../../services/foodbridgeService';
+import { createDonation, updateLiveLocation } from '../../services/foodbridgeService';
+import { getGoogleMapsViewUrl, parseGoogleMapsCoordinates } from '../../utils/geo';
 import type { AiClassificationResult, FoodCategory, StorageCondition } from '../../types';
 
 const CATEGORIES: FoodCategory[] = [
@@ -62,6 +66,11 @@ export const CreateDonationPage: React.FC = () => {
   const [availableUntil, setAvailableUntil] = useState(untilLocal);
   const [storageCondition, setStorageCondition] = useState<StorageCondition>('Hot / Freshly Cooked');
   const [pickupAddress, setPickupAddress] = useState(donorProfile?.address || '');
+  const [pickupLat, setPickupLat] = useState<number>(donorProfile?.latitude || 16.5062);
+  const [pickupLng, setPickupLng] = useState<number>(donorProfile?.longitude || 80.648);
+  const [mapsLinkInput, setMapsLinkInput] = useState('');
+  const [gpsLoading, setGpsLoading] = useState(false);
+  const [gpsNote, setGpsNote] = useState('');
   const [specialInstructions, setSpecialInstructions] = useState('');
   const [contactPhone, setContactPhone] = useState(user?.phone || '');
   const [safetyAck, setSafetyAck] = useState(false);
@@ -165,8 +174,8 @@ export const CreateDonationPage: React.FC = () => {
           available_until: new Date(availableUntil).toISOString(),
           storage_condition: storageCondition,
           pickup_address: pickupAddress.trim(),
-          pickup_latitude: donorProfile?.latitude || 16.5062,
-          pickup_longitude: donorProfile?.longitude || 80.648,
+          pickup_latitude: pickupLat,
+          pickup_longitude: pickupLng,
           special_instructions: specialInstructions.trim() || undefined,
           contact_phone: contactPhone.trim(),
           image_url: imagePreview,
@@ -495,6 +504,81 @@ export const CreateDonationPage: React.FC = () => {
                 onChange={(e) => setPickupAddress(e.target.value)}
                 className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E4EBE5]"
               />
+            </div>
+
+            {/* Live GPS & Google Maps Location Share */}
+            <div className="sm:col-span-2 p-3.5 rounded-xl bg-[#F7FAF8] border border-[#E4EBE5] space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[#17231B]">
+                  <MapPin className="w-4 h-4 text-[#168A36]" />
+                  <span>
+                    Exact Pickup Coordinates: {pickupLat.toFixed(5)}, {pickupLng.toFixed(5)}
+                  </span>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={gpsLoading}
+                    onClick={() => {
+                      if (!navigator.geolocation) {
+                        setGpsNote('GPS not supported on this browser.');
+                        return;
+                      }
+                      setGpsLoading(true);
+                      setGpsNote('');
+                      navigator.geolocation.getCurrentPosition(
+                        (pos) => {
+                          const lat = Number(pos.coords.latitude.toFixed(6));
+                          const lng = Number(pos.coords.longitude.toFixed(6));
+                          setPickupLat(lat);
+                          setPickupLng(lng);
+                          setGpsNote(`Live GPS locked (${lat}, ${lng})`);
+                          setGpsLoading(false);
+                          if (user) void updateLiveLocation(user.id, 'DONOR', lat, lng);
+                        },
+                        () => {
+                          setGpsNote('GPS permission denied. Paste a Google Maps link below instead.');
+                          setGpsLoading(false);
+                        },
+                        { enableHighAccuracy: true, timeout: 10000 }
+                      );
+                    }}
+                    className="fb-btn-secondary px-3 py-1.5 text-xs inline-flex items-center gap-1.5"
+                  >
+                    <LocateFixed className="w-3.5 h-3.5 text-[#168A36]" />
+                    <span>{gpsLoading ? 'Locating...' : 'Use My Live GPS'}</span>
+                  </button>
+                  <a
+                    href={getGoogleMapsViewUrl(pickupLat, pickupLng)}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="text-xs font-semibold text-[#168A36] hover:underline inline-flex items-center gap-1"
+                  >
+                    <span>Verify on Google Maps</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                </div>
+              </div>
+              <div>
+                <input
+                  type="text"
+                  value={mapsLinkInput}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setMapsLinkInput(val);
+                    const parsed = parseGoogleMapsCoordinates(val);
+                    if (parsed) {
+                      setPickupLat(parsed.lat);
+                      setPickupLng(parsed.lng);
+                      setGpsNote(`Google Maps coordinates extracted (${parsed.lat}, ${parsed.lng})`);
+                      if (user) void updateLiveLocation(user.id, 'DONOR', parsed.lat, parsed.lng);
+                    }
+                  }}
+                  placeholder="Optional: Paste Google Maps link or '16.5062, 80.6480'"
+                  className="w-full px-3 py-2 text-xs rounded-lg border border-[#E4EBE5] bg-white"
+                />
+              </div>
+              {gpsNote && <p className="text-[11px] text-[#075C27] font-medium">{gpsNote}</p>}
             </div>
 
             <div>

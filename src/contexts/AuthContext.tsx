@@ -146,6 +146,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       .on('postgres_changes', { event: '*', schema: 'public', table: 'volunteer_tasks' }, () => {
         void refreshDb();
       })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'volunteer_profiles' }, () => {
+        void refreshDb();
+      })
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'donor_profiles' }, () => {
+        void refreshDb();
+      })
       .subscribe();
 
     return () => {

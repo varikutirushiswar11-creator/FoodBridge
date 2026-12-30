@@ -31,4 +31,9 @@ test('FoodBridge Service & UI integrity checks', () => {
   assert.ok(browse.includes("'Biryani'"));
   assert.ok(browse.includes("'Curries'"));
   assert.ok(browse.includes("'Snacks'"));
+
+  const geo = fs.readFileSync(path.resolve(process.cwd(), 'src/utils/geo.ts'), 'utf8');
+  assert.ok(geo.includes('parseGoogleMapsCoordinates'));
+  assert.ok(geo.includes('isValidCoordinates'));
+  assert.ok(geo.includes('getGoogleMapsRouteUrl'));
 });
