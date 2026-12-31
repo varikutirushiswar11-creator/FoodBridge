@@ -32,7 +32,11 @@ export const LoginPage: React.FC = () => {
     setSubmitting(true);
     try {
       const profile = await login(email, password);
-      redirectByRole(profile.role);
+      if (profile) {
+        redirectByRole(profile.role);
+      } else {
+        navigate('/complete-profile');
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to sign in.');
     } finally {

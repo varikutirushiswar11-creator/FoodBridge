@@ -43,7 +43,7 @@ interface AuthContextValue {
   dbError: string | null;
   isLiveSupabase: boolean;
   refreshDb: () => Promise<void>;
-  login: (email: string, password?: string) => Promise<Profile>;
+  login: (email: string, password?: string) => Promise<Profile | null>;
   loginWithGoogle: (intendedRole?: Exclude<UserRole, 'ADMIN'>) => Promise<void>;
   completeOAuthProfile: (input: CompleteOAuthProfileInput) => Promise<Profile>;
   register: (input: {
@@ -227,7 +227,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [resolveSupabaseUser]);
 
-  const login = async (email: string, password?: string): Promise<Profile> => {
+  const login = async (email: string, password?: string): Promise<Profile | null> => {
     if (isSupabaseConfigured && supabase) {
       const { data, error } = await supabase.auth.signInWithPassword({
         email,
@@ -245,8 +245,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         .from('profiles')
         .select('*')
         .eq('id', data.user.id)
-        .single();
-      if (profErr || !prof) throw new Error('User profile not found in database.');
+        .maybeSingle();
+      if (profErr) throw new Error(profErr.message);
+      if (!prof) {
+        setPendingOAuthUser({
+          id: data.user.id,
+          email: data.user.email || email,
+          fullName: String(data.user.user_metadata?.full_name || ''),
+          emailVerified: Boolean(data.user.email_confirmed_at),
+        });
+        return null;
+      }
       if ((prof as Profile).is_suspended) {
         await supabase.auth.signOut();
         throw new Error('This account has been suspended by an administrator.');
