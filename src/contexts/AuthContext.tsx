@@ -447,6 +447,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       } else if (input.role === 'VOLUNTEER') {
         const { error: volErr } = await supabase.from('volunteer_profiles').insert({
           user_id: data.user.id,
+          address: input.address?.trim() || '',
           vehicle_type: input.vehicleType || 'Two-Wheeler',
         });
         if (volErr) throw new Error(volErr.message || 'Failed to save volunteer profile.');

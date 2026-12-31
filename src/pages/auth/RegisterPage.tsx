@@ -238,7 +238,7 @@ export const RegisterPage: React.FC = () => {
               </div>
             )}
 
-            {role === 'VOLUNTEER' ? (
+            {role === 'VOLUNTEER' && (
               <div>
                 <label className="block text-xs font-semibold text-[#17231B] mb-1">
                   Vehicle Type
@@ -253,11 +253,12 @@ export const RegisterPage: React.FC = () => {
                   <option value="Bicycle">Bicycle</option>
                 </select>
               </div>
-            ) : (
-              <div>
-                <label className="block text-xs font-semibold text-[#17231B] mb-1">
-                  Full Address
-                </label>
+            )}
+
+            <div>
+              <label className="block text-xs font-semibold text-[#17231B] mb-1">
+                Full Address
+              </label>
                 <input
                   type="text"
                   required
@@ -266,8 +267,7 @@ export const RegisterPage: React.FC = () => {
                   placeholder="Street, Area, City"
                   className="w-full px-3.5 py-2.5 text-sm rounded-xl border border-[#E4EBE5] focus:outline-none focus:border-[#168A36]"
                 />
-              </div>
-            )}
+            </div>
 
             <button
               type="submit"
